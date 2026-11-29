@@ -45,8 +45,9 @@
   }
   canvas#game {
     display: block;
-    image-rendering: pixelated;
+    image-rendering: -moz-crisp-edges;
     image-rendering: crisp-edges;
+    image-rendering: pixelated;
     background: #000000;
     box-shadow: 0 0 0 2px #ffffff;
   }
@@ -77,6 +78,65 @@
     width: 100%; background: #000080; color: #ffffff; border: 2px solid #ffffff;
     border-radius: 0; padding: 5px 6px; font-family: inherit; font-size: 11px; font-weight: 800;
   }
+  .field select:disabled {
+    background: #1a1a38; color: #9ea8c9; border-color: #6f7a9e; cursor: not-allowed; opacity: 0.85;
+  }
+  .btn:disabled {
+    background: #222222; color: #888888; border-color: #666666; cursor: not-allowed;
+  }
+  .btn:disabled:hover { background: #222222; color: #888888; }
+  .online-chip { background: #0055aa; color: #ffff00; border-color: #00ffff; }
+  .online-chip.connected { background: #007a00; color: #ffffff; border-color: #ffff00; }
+  .online-box {
+    background: #000048; border: 2px solid #00ffff;
+    padding: 8px 10px; margin: 2px 0 10px;
+  }
+  .online-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 10px; font-weight: 900; color: #00ffff; letter-spacing: 0.06em;
+    border-bottom: 1px solid #00ffff; padding-bottom: 4px; margin-bottom: 8px;
+  }
+  .online-role-tag {
+    background: #000000; color: #ffff00; border: 1px solid #ffff00;
+    padding: 1px 5px; font-size: 9px; letter-spacing: 0.05em;
+  }
+  .online-row {
+    display: flex; align-items: stretch; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .online-btn-create { flex: 1 1 170px; font-size: 10px; padding: 6px 8px; }
+  .online-join-group { display: flex; gap: 5px; flex: 1 1 150px; }
+  .online-input {
+    width: 82px; flex: 1; background: #000000; color: #ffff00;
+    border: 2px solid #ffffff; border-radius: 0; padding: 4px 6px;
+    font-family: inherit; font-size: 14px; font-weight: 900;
+    text-align: center; letter-spacing: 0.2em;
+    user-select: text; -webkit-user-select: text;
+  }
+  .online-input:focus { outline: none; border-color: #00ffff; }
+  .online-btn-join { background: #0000aa; color: #ffffff; padding: 5px 10px; font-size: 10px; }
+  .online-room-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .online-code-badge {
+    background: #000000; color: #ffff00; border: 2px solid #ffff00;
+    padding: 4px 10px; font-size: 15px; font-weight: 900; letter-spacing: 0.16em;
+  }
+  .online-room-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+  .online-btn-leave { background: #a40000; color: #ffffff; }
+  .online-btn-leave:hover { background: #d00000; color: #ffff00; }
+  .online-status {
+    margin-top: 6px; font-size: 10px; line-height: 1.4; color: #ffffff; font-weight: 700;
+  }
+  .online-status.ok { color: #55ff55; }
+  .online-status.warn { color: #ffff00; }
+  .online-status.err { color: #ff6666; }
+  .online-host-summary {
+    margin-top: 7px; padding: 6px 8px; background: #000028; border: 1px solid #ffff00;
+    font-size: 10px; line-height: 1.45; color: #ffffff;
+  }
+  .online-host-summary b { color: #ffff00; }
+  .online-host-note { color: #00ffff; display: block; margin-top: 3px; font-size: 9px; }
   .controls-help {
     background: #000040; border: 2px solid #ffffff; border-radius: 0;
     padding: 8px 10px; font-size: 10px; line-height: 1.5; color: #ffffff; margin: 10px 0 12px;
@@ -215,6 +275,7 @@
         <button id="btn-touch" class="btn">TÁCTIL: AUTO</button>
       </div>
       <div class="top-main">
+        <button id="btn-online-chip" class="btn online-chip" style="display:none;" title="Estado de sala online">🌐 SALA</button>
         <button id="btn-opts-toggle" class="btn" title="Opciones">⚙</button>
         <button id="btn-pause" class="btn">PAUSA</button>
         <button id="btn-menu" class="btn">MENÚ</button>
@@ -249,6 +310,7 @@
               <option value="cup" selected>🏆 Copa / Torneo (8 equipos)</option>
               <option value="1p">Amistoso (1P vs CPU)</option>
               <option value="2p">2 Jugadores (PC)</option>
+              <option value="online">🌐 Online (2P por código)</option>
               <option value="demo">Demo (CPU vs CPU)</option>
             </select>
           </div>
@@ -260,6 +322,30 @@
               <option value="2">Leyenda (Ritman)</option>
             </select>
           </div>
+        </div>
+
+        <div id="online-box" class="online-box" style="display:none;">
+          <div class="online-header">
+            <span>🌐 SALA ONLINE CLIENTE-SERVIDOR</span>
+            <span id="online-role-tag" class="online-role-tag">SIN CONECTAR</span>
+          </div>
+          <div id="online-join-row" class="online-row">
+            <button id="btn-online-create" class="btn primary online-btn-create">CREAR SALA (SERVIDOR)</button>
+            <div class="online-join-group">
+              <input id="online-code-input" class="online-input" type="text" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off" aria-label="Código de sala de 4 dígitos" />
+              <button id="btn-online-join" class="btn online-btn-join">UNIRSE</button>
+            </div>
+          </div>
+          <div id="online-room-row" class="online-room-row" style="display:none;">
+            <span id="online-code-badge" class="online-code-badge">SALA ----</span>
+            <div class="online-room-actions">
+              <button id="btn-online-copy" class="btn">COPIAR CÓDIGO</button>
+              <button id="btn-online-link" class="btn">COPIAR ENLACE</button>
+              <button id="btn-online-leave" class="btn online-btn-leave">SALIR DE SALA</button>
+            </div>
+          </div>
+          <div id="online-status" class="online-status">Crea una sala como Servidor (J1) o introduce el código de 4 dígitos como Cliente (J2).</div>
+          <div id="online-host-summary" class="online-host-summary" style="display:none;"></div>
         </div>
 
         <div class="grid2">
@@ -419,16 +505,21 @@ const CONFIG = {
   HUD_H: 26,            // Exacto MATCH2.PRG: y=0..7 negro, y=8..15 público 28x8, y=16..17 valla, y=18..25 muro rojo (split raster y=26!)
   MINIMAP_H: 11,        // Marcador inferior sobre césped (estilo UTD 1  0 SOCCERAMA)
 
-  // Dimensiones lógicas del terreno de juego (864x144 = relación 6.0:1 100% exacta a MATCH2.PRG!)
-  PITCH_W: 864,
-  PITCH_H: 144,         // Cabe íntegro de banda a banda en pantalla (163px útiles) sin scroll vertical!
-  PITCH_MARGIN_X: 60,   // Zona detrás de las porterías (para ver íntegra la portería 3D inclinada)
-  PITCH_MARGIN_Y: 17,   // Banda exterior superior de césped bajo el muro rojo (y=26..42 -> línea de banda en y=43!)
-  GOAL_Y1: 48,          // Poste superior de portería (boca de 48px centrada en 72 = 0x50..0x7C CPC exacto)
-  GOAL_Y2: 96,          // Poste inferior de portería
-  GOAL_DEPTH: 18,
-  GOAL_HEIGHT: 33,      // Altura exacta del larguero en MATCH2.PRG (0x3AF9: CP 0x21 -> 33 px; deja hueco 28..32 px sobre el portero!)
-  BAR_RADIUS: 3.0,      // Grosor físico de postes y larguero (el balón puede pasearse por encima!)
+  // Dimensiones lógicas 100% EXACTAS a MATCH2.PRG (0x3AD5..0x3B48 + 0x40AE..0x4362):
+  // - Trapecio 45° exacto: arriba 576 px (0x06E0..0x091F), centro y=61 698 px, medio y=72 720 px, abajo 864 px (0x0650..0x09AF)!
+  PITCH_W: 720,
+  PITCH_H: 144,         // Banda superior sy=47 a inferior sy=191 (144 px exactos sin scroll vertical!)
+  CENTER_Y: 61,         // Centro de saque, círculo central y puntos de penalti exactos (0x64 - 0x27 = 61, sy=108 = 0xE410!)
+  PITCH_MARGIN_X: 88,   // Scroll total 896 px (-88..808), idéntico a MATCH2.PRG (0x063F..0x09BE = 895 px)!
+  PITCH_MARGIN_Y: 17,   // Banda exterior superior de césped bajo el muro rojo
+  GOAL_Y1: 40,          // Poste superior exacto de MATCH2.PRG (sy=87 -> y=40; físico 0x50 = 41)
+  GOAL_Y2: 88,          // Poste inferior exacto de MATCH2.PRG (sy=135 -> y=88; boca 48 px centrada en y=64!)
+  GOAL_DEPTH: 12,       // Profundidad exacta de portería en MATCH2.PRG (0x0707 - 0x06FB = 12 px!)
+  GOAL_HEIGHT: 33,      // Altura exacta del larguero en MATCH2.PRG (0x3AF9: CP 0x21 -> 33 px!)
+  BAR_RADIUS: 2.0,      // Grosor físico de postes y larguero (2 px exactos en MATCH2.PRG)
+  // Líneas de gol oblicuas 45° EXACTAS de MATCH2.PRG (0x3AD5 / 0x3B00): 576 px arriba (72..648), 720 px medio (0..720), 864 px abajo (-72..792)
+  goalLeftX(y)  { return 72 - y; },
+  goalRightX(y) { return 648 + y; },
 
   // Físicas 3D del balón (100% libre — Diamond Deflection System de Jon Ritman)
   GRAVITY: 410,
@@ -441,9 +532,9 @@ const CONFIG = {
   BACKHEEL_POWER: 175,  // Potencia del taconazo (Kickometer en negativo)
   KICKOMETER_SPEED: 1.12, // Ritmo real Amstrad CPC (pasos discretos -2..+5 en 0x0189..0x0199)
 
-  // Jugadores (1:1 EXACTO MATCH2.PRG 0x01FC = 5/8 * 2 px/tick @ 29.84 Hz -> 23.13 px/s X, 11.56 px/s Y en Clásica CPC 18.50 Hz!)
-  PLAYER_SPEED: 37.3,
-  GK_SPEED: 37.3,       // Mismo reloj 5/8 y perspectiva 2:1 (yScale=0.50 -> 11.56 px/s verticales exactos de MATCH2.PRG 0x2210!)
+  // Jugadores (1:1 EXACTO MATCH2.PRG 0x01FC = 5/8 * 2 px/tick @ 16.67 Hz [3 VBlanks PAL] -> 20.83 px/s X, 10.42 px/s Y en Clásica CPC!)
+  PLAYER_SPEED: 33.6,
+  GK_SPEED: 33.6,       // Mismo reloj 5/8 y perspectiva 2:1 (yScale=0.50 -> 10.42 px/s verticales exactos de MATCH2.PRG 0x2210!)
   DIAMOND_RX: 8.0,      // Semieje X exacto de MATCH2.PRG (0x2421/0x34D4: 2*(3+1) = 8 px)
   DIAMOND_RY: 4.2,      // Semieje Y exacto de MATCH2.PRG (0x2421/0x34D4: 3+1 = 4 px; elimina rebotes fantasma!)
   GK_DIAMOND_RX: 8.0,   // Caja exacta 8x4 del portero de pie en MATCH2.PRG (0x2421: rad=3 + balón=1!)
@@ -557,9 +648,9 @@ const TEAMS = [
  *     - 0x6200 (DEF) / 0x629C (ATK) / 0x6338 (ALT): Las 3 tablas completas de 26 zonas (0x00..0x19)
  * ============================================================================ */
 const RITMAN = {
-  // Reloj hardware EXACTO de MATCH2.PRG medido en emulador Z80 con wait-states del Gate Array:
-  // A speedScale = 0.62 (Clásica Amstrad CPC): 29.84 * 0.62 = 18.50 Hz exactos (todo el juego acoplado 1:1!)
-  TICK_HZ: 29.84,
+  // Reloj hardware EXACTO de MATCH2.PRG (0x02CE..0x02EF: 7.200 ticks = 7.2 min = 3 VBlanks @ 50 Hz PAL):
+  // A speedScale = 0.62 (100% Clásica Amstrad CPC): (50/3 / 0.62) * 0.62 = 16.6667 Hz exactos!
+  TICK_HZ: 50 / 3 / 0.62,
 
   // Reloj nominal 2 VSyncs @ 50 Hz = 25.00 Hz del Kickometer (0x01E8 = 2 -> 40.3226 * 0.62 = 25.00 Hz en Clásica CPC):
   //   Modo 0 (-2..+5, 14 pasos x 3 ticks = 42 ticks): 0.84 s/barrido, 1.68 s ciclo completo (0.12 s/paso)
@@ -696,7 +787,7 @@ const RITMAN = {
   ],
 
   // Tablas EXACTAS del portero extraídas de MATCH2.PRG (0x1FE8..0x212D y 0x2C38..0x2CE4):
-  GK_TICK_SEC: 0.054,
+  GK_TICK_SEC: 0.060,
   // 0x1FEB: Retardo de reacción IA según dificultad (9 - 4*diff ticks)
   GK_AI_REACTION_TICKS: [9, 5, 1],
 
@@ -820,22 +911,21 @@ const RITMAN = {
     [0x4B,0x66,0x8C,0xA1,0x9F,0xBD], // 0x19 Throw Bot Atk
   ],
 
-  // Decodifica un byte exacto de formación Z80 (0x328F..0x32B3) al campo lógico (864 x 144)
+  // Decodifica un byte exacto de formación Z80 (0x3290..0x32B3) directamente en píxeles 1:1 de pantalla CPC!
+  // En ROM: wx = 0x0650 + (byte & 0xF8)*4 (1616..2480), wy = 0x32 + (byte & 7)*16 (50..162 -> y = 11..123).
+  // Con cx = 2048 -> 360: xLeftTeam = 360 + (wxRom - 2048) directo sin distorsión horizontal!
   decodeFormationByte(byteVal, atkDir, symmetricLanes = false) {
-    const nx = ((byteVal & 0xF8) * 4) / 864.0;
-    let ty;
-    if (symmetricLanes) {
-      // 0x32B1 en saque de centro: carril 3 = centro exacto (72), 2/5 simétricos
-      const yLanes = [16, 34, 52, CONFIG.PITCH_H / 2, 84, 92, 110, 128];
-      ty = yLanes[byteVal & 0x07];
-    } else {
-      const ny = ((byteVal & 0x07) * 16 + 11) / 145.0;
-      ty = ny * CONFIG.PITCH_H;
-    }
-    const tx = (atkDir === 1 ? nx : (1 - nx)) * CONFIG.PITCH_W;
+    const lane = byteVal & 0x07;
+    const ty = (symmetricLanes && lane === 3) ? CONFIG.CENTER_Y : (11 + lane * 16);
+    const wxRom = 1616 + (byteVal & 0xF8) * 4; // 0x0650 + (byte & 0xF8)*4 literal de 0x3290..0x329F
+    const halfW = CONFIG.PITCH_W * 0.5;
+    const xLeftTeam = halfW + (wxRom - 2048);
+    const tx = atkDir === 1 ? xLeftTeam : (CONFIG.PITCH_W - xLeftTeam);
+    const minX = CONFIG.goalLeftX(ty) + 18;
+    const maxX = CONFIG.goalRightX(ty) - 18;
     return {
-      x: Math.max(24, Math.min(CONFIG.PITCH_W - 24, tx)),
-      y: Math.max(12, Math.min(CONFIG.PITCH_H - 12, ty)),
+      x: Math.max(minX, Math.min(maxX, tx)),
+      y: Math.max(10, Math.min(CONFIG.PITCH_H - 10, ty)),
     };
   },
 
@@ -853,12 +943,13 @@ const RITMAN = {
     return this.getZoneTarget(0x0F, slot, atkDir, isKickoffTeam, 0, true);
   },
 
-  // Calcula la posición táctica exacta (tx, ty) de MATCH2.PRG (0x31C4..0x32B3) para un jugador de campo (slot 0..5)
+  // Calcula la posición táctica exacta (tx, ty) de MATCH2.PRG (0x31C4..0x3205) para un jugador de campo (slot 0..5)
   getFormationTarget(slot, ballX, ballY, atkDir, isAttacking, tacticAlt = 0) {
-    // 0x31C4..0x31D4: franja central alineada a la boca de portería (44..100 en PITCH_H=144)
-    const row = ballY < 44 ? 0 : (ballY < 100 ? 1 : 2);
-    const normBx = atkDir === 1 ? (ballX / CONFIG.PITCH_W) : (1 - ballX / CONFIG.PITCH_W);
-    const col = Math.max(0, Math.min(4, Math.floor(normBx * 5)));
+    // 0x31C9..0x31D4: 3 bandas en Y cortadas exactamente en 0x50 (GOAL_Y1=40) y 0x7C (GOAL_Y2=88)!
+    const row = ballY < CONFIG.GOAL_Y1 ? 0 : (ballY < CONFIG.GOAL_Y2 ? 1 : 2);
+    // 0x31D5..0x3202: 5 columnas en X cortadas en 0x0700, 0x07A0, 0x0860, 0x0900 -> [104, 264, 456, 616] en PITCH_W=720!
+    const bxAtk = atkDir === 1 ? ballX : (CONFIG.PITCH_W - ballX);
+    const col = bxAtk < 104 ? 0 : (bxAtk < 264 ? 1 : (bxAtk < 456 ? 2 : (bxAtk < 616 ? 3 : 4)));
     const zone = row * 5 + col;
     return this.getZoneTarget(zone, slot, atkDir, isAttacking, tacticAlt, false);
   },
@@ -1472,26 +1563,28 @@ const AUDIO = (() => {
 
     // === EFECTOS 100% ORIGINALES VERIFICADOS EN MATCH2.PRG (CALL 0x5038, AMSTRAD CPC) ===
     // 0x84 (0x1F0D): disparo / volea / taconazo (sonido único en los 4 niveles del Kickometer)
-    kick() { this.playCpcTrack("kick", { volScale: 0.34 }); },
-    backheel() { this.playCpcTrack("kick", { volScale: 0.34 }); },
+    kick() { this.playCpcTrack("kick", { volScale: 0.34 }); if (typeof NET !== "undefined") NET.queueSfx("kick"); },
+    backheel() { this.playCpcTrack("kick", { volScale: 0.34 }); if (typeof NET !== "undefined") NET.queueSfx("backheel"); },
     // 0x80 (0x3A2A): bote del balón sobre el césped
-    bounce() { this.playCpcTrack("bounce", { volScale: 0.32 }); },
+    bounce() { this.playCpcTrack("bounce", { volScale: 0.32 }); if (typeof NET !== "undefined") NET.queueSfx("bounce"); },
     // 0x81 (0x24F4 / 0x256B): desvío balón-jugador, cabezazo y rechace del portero
-    deflect() { this.playCpcTrack("deflect", { volScale: 0.34 }); },
-    header() { this.playCpcTrack("deflect", { volScale: 0.34 }); },
+    deflect() { this.playCpcTrack("deflect", { volScale: 0.34 }); if (typeof NET !== "undefined") NET.queueSfx("deflect"); },
+    header() { this.playCpcTrack("deflect", { volScale: 0.34 }); if (typeof NET !== "undefined") NET.queueSfx("header"); },
     // 0x82 (0x286E): impacto del balón contra la red de la portería
-    net() { this.playCpcTrack("net", { volScale: 0.34 }); },
+    net() { this.playCpcTrack("net", { volScale: 0.34 }); if (typeof NET !== "undefined") NET.queueSfx("net"); },
     // 0x83 (0x34AB / 0x353F): lanzamiento en balón parado (banda, córner, saque de puerta)
-    setPiece() { this.playCpcTrack("setPiece", { volScale: 0.34 }); },
+    setPiece() { this.playCpcTrack("setPiece", { volScale: 0.34 }); if (typeof NET !== "undefined") NET.queueSfx("setPiece"); },
     // Salto silencioso (0x1D71..0x1DC8 no llama a 0x5038 en MATCH2.PRG)
     jump() {},
     // 0x85 (0x284E): impacto en poste o larguero
     post() {
       this.playCpcTrack("post", { volScale: 0.34 });
       this.crowdOoh();
+      if (typeof NET !== "undefined") NET.queueSfx("post");
     },
     crowdOoh() { this.playCpcTrack("crowd2", { volScale: 0.22 }); },
     whistle(long = false) {
+      if (typeof NET !== "undefined") NET.queueSfx("whistle", !!long);
       if (long) {
         const t = this.ctx ? this.ctx.currentTime : 0;
         this.playCpcTrack("whistleShort", { startTime: t, volScale: 0.24 });
@@ -1501,6 +1594,7 @@ const AUDIO = (() => {
       }
     },
     goal() {
+      if (typeof NET !== "undefined") NET.queueSfx("goal");
       if (!this.enabled || !this.ctx) return;
       const t = this.ctx.currentTime;
       // Sonido 100% PURO del Amstrad CPC (0xC2 completo: 216 frames = 4.32 s) seguido de aplausos 0x05
@@ -1509,10 +1603,11 @@ const AUDIO = (() => {
       this.playCpcTrack("applause", { startTime: t + 4.10, volScale: 0.52 });
     },
     // Efectos de grada exactos del Amstrad CPC (Canal 1: 0x40, 0x41, 0x42; Canal 0: 0x05, 0x06, 0x07)
-    rattle() { this.playCpcTrack("sfx40", { volScale: 0.36 }); },
-    airhorn() { this.playCpcTrack("sfx41", { volScale: 0.30 }); },
-    stadiumChant() { this.playCpcTrack("sfx42", { volScale: 0.30 }); },
+    rattle() { this.playCpcTrack("sfx40", { volScale: 0.36 }); if (typeof NET !== "undefined") NET.queueSfx("rattle"); },
+    airhorn() { this.playCpcTrack("sfx41", { volScale: 0.30 }); if (typeof NET !== "undefined") NET.queueSfx("airhorn"); },
+    stadiumChant() { this.playCpcTrack("sfx42", { volScale: 0.30 }); if (typeof NET !== "undefined") NET.queueSfx("stadiumChant"); },
     crowdApplause() {
+      if (typeof NET !== "undefined") NET.queueSfx("crowdApplause");
       if (!this.enabled || !this.ctx) return;
       // Distribución real de la tabla de zonas 0x02B4 en MATCH2.PRG: 45% 0x05, 35% 0x06, 20% 0x07
       const t = this.ctx.currentTime;
@@ -1532,6 +1627,626 @@ const AUDIO = (() => {
     crowdSaintsRiff() { this.playCpcTrack("sfx40", { volScale: 0.36 }); },
     // 0x80 (0x0B44): clic de menú / confirmación en el núcleo del juego
     menuClick() { this.playCpcTrack("bounce", { volScale: 0.22 }); },
+  };
+
+  return api;
+})();
+
+/* ============================================================================
+ * 12. MULTIJUGADOR ONLINE CLIENTE-SERVIDOR POR CÓDIGO (WebRTC vía PeerJS)
+ *     - 100% OFFLINE mientras no se pulse Crear Sala / Unirse (cero conexiones).
+ *     - Arquitectura Servidor-Autoritativa (Host = Jugador 1, Cliente = Jugador 2):
+ *         * El Servidor ejecuta el motor exacto y envía snapshots a ~30 Hz + SFX.
+ *         * Todas las opciones del Servidor (velocidad, 360°/8-dir, portero,
+ *           Kickometer, duración, cámara, tácticas, choques, equipos) se aplican
+ *           automáticamente en el Cliente durante la partida online.
+ *         * Las preferencias offline grabadas del Cliente JAMÁS se sobrescriben
+ *           y se restauran intactas al salir de la sala o volver a jugar offline.
+ * ============================================================================ */
+const NET = (() => {
+  const ROOM_PREFIX = "md2-retro-room-";
+  const PEERJS_URLS = [
+    "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js",
+    "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js",
+  ];
+  const ICE_CONFIG = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
+    ],
+  };
+
+  let peerJsPromise = null;
+  function loadPeerJS() {
+    if (typeof window.Peer !== "undefined") return Promise.resolve();
+    if (peerJsPromise) return peerJsPromise;
+    peerJsPromise = new Promise((resolve, reject) => {
+      let idx = 0;
+      function tryNext() {
+        if (idx >= PEERJS_URLS.length) {
+          peerJsPromise = null;
+          reject(new Error("No se pudo cargar PeerJS (comprueba tu conexión a internet)."));
+          return;
+        }
+        const s = document.createElement("script");
+        s.src = PEERJS_URLS[idx++];
+        s.async = true;
+        s.onload = () => {
+          if (typeof window.Peer !== "undefined") resolve();
+          else tryNext();
+        };
+        s.onerror = () => {
+          s.remove();
+          tryNext();
+        };
+        document.head.appendChild(s);
+      }
+      tryNext();
+    });
+    return peerJsPromise;
+  }
+
+  const GK_STATE_TO_CODE = { idle: 0, dive_up: 1, dive_down: 2, jump: 3 };
+  const CODE_TO_GK_STATE = ["idle", "dive_up", "dive_down", "jump"];
+
+  const api = {
+    role: null,        // null | "host" | "guest"
+    roomCode: "",
+    status: "idle",    // "idle" | "loading" | "waiting" | "connecting" | "connected" | "error"
+    peer: null,
+    conn: null,
+    pingMs: null,
+    guestOptionsActive: false,
+    hostConfig: null,
+
+    // Input remoto del Cliente (Jugador 2, leído por el Servidor en controls.js)
+    remoteInput: { dx: 0, dy: 0, kick: false },
+
+    // Cola de SFX generados por el Servidor para replicar en el Cliente
+    sfxQueue: [],
+
+    // Temporizadores internos de red
+    snapAcc: 0,
+    inputAcc: 0,
+    lastSentInput: { dx: 0, dy: 0, kick: false },
+    pingTimer: null,
+
+    // Targets de interpolación suave en el Cliente
+    interpBall: null,
+    interpPlayers: null,
+    interpCam: null,
+
+    // Callback de UI (registrado en ui.js)
+    onStatusChange: null,
+    onHostConfigChange: null,
+
+    isActive() {
+      return this.role !== null && this.status === "connected" && this.conn && this.conn.open;
+    },
+    isHostActive() {
+      return this.role === "host" && this.isActive();
+    },
+    isGuestActive() {
+      return this.role === "guest" && this.isActive();
+    },
+    isGuestSession() {
+      return this.role === "guest" || this.guestOptionsActive;
+    },
+
+    setStatus(status, msg = "") {
+      this.status = status;
+      if (this.onStatusChange) this.onStatusChange(status, msg);
+    },
+
+    queueSfx(name, arg) {
+      if (!this.isHostActive()) return;
+      if (this.sfxQueue.length < 16) {
+        this.sfxQueue.push(arg !== undefined ? [name, arg] : [name]);
+      }
+    },
+
+    generateRoomCode() {
+      return String(1000 + Math.floor(Math.random() * 9000));
+    },
+
+    getShareUrl() {
+      if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+        const u = new URL(window.location.href);
+        u.searchParams.set("sala", this.roomCode);
+        return u.toString();
+      }
+      return "";
+    },
+
+    buildConfigPayload() {
+      return {
+        t0: state.teamIdx[0] | 0,
+        t1: state.teamIdx[1] | 0,
+        dur: state.matchDuration || 420,
+        spd: state.speedScale || 0.62,
+        mgk: state.manualGK ? 1 : 0,
+        km: state.kickometerMode | 0,
+        bh: state.allowBackheel ? 1 : 0,
+        ctl: state.controlMode || "analog",
+        cam: state.cameraMode || "smooth",
+        tac0: state.teamTactic[0] | 0,
+        tac1: state.teamTactic[1] | 0,
+        col: state.collisionMode || "physical",
+      };
+    },
+
+    applyHostConfig(cfg) {
+      if (!cfg || typeof cfg !== "object") return;
+      this.guestOptionsActive = true;
+      this.hostConfig = cfg;
+      if (cfg.t0 !== undefined) state.teamIdx[0] = cfg.t0 | 0;
+      if (cfg.t1 !== undefined) state.teamIdx[1] = cfg.t1 | 0;
+      if (cfg.dur !== undefined) state.matchDuration = Number(cfg.dur) || 420;
+      if (cfg.spd !== undefined) state.speedScale = Number(cfg.spd) || 0.62;
+      if (cfg.mgk !== undefined) state.manualGK = !!cfg.mgk;
+      if (cfg.km !== undefined) state.kickometerMode = cfg.km | 0;
+      if (cfg.bh !== undefined) state.allowBackheel = !!cfg.bh;
+      else state.allowBackheel = (state.kickometerMode === 0);
+      if (cfg.ctl === "analog" || cfg.ctl === "cpc") state.controlMode = cfg.ctl;
+      if (cfg.cam === "smooth" || cfg.cam === "cpc") state.cameraMode = cfg.cam;
+      if (cfg.tac0 !== undefined) state.teamTactic[0] = cfg.tac0 | 0;
+      if (cfg.tac1 !== undefined) state.teamTactic[1] = cfg.tac1 | 0;
+      if (cfg.col === "physical" || cfg.col === "cpc") state.collisionMode = cfg.col;
+      if (typeof updateSpeedButton === "function") updateSpeedButton();
+      if (this.onHostConfigChange) this.onHostConfigChange(cfg);
+    },
+
+    sendConfig() {
+      if (!this.isHostActive()) return;
+      try {
+        this.conn.send({ t: "cfg", ...this.buildConfigPayload() });
+      } catch (_) {}
+    },
+
+    sendMatchStart() {
+      if (!this.isHostActive()) return;
+      try {
+        this.conn.send({ t: "start", ...this.buildConfigPayload() });
+      } catch (_) {}
+    },
+
+    sendReturnToMenu() {
+      if (!this.isHostActive()) return;
+      try {
+        this.conn.send({ t: "menu" });
+      } catch (_) {}
+    },
+
+    disconnect(silent = false, restoreOffline = true) {
+      const wasGuest = this.role === "guest" || this.guestOptionsActive;
+      if (this.pingTimer) {
+        clearInterval(this.pingTimer);
+        this.pingTimer = null;
+      }
+      if (this.conn) {
+        try { this.conn.close(); } catch (_) {}
+        this.conn = null;
+      }
+      if (this.peer) {
+        try { this.peer.destroy(); } catch (_) {}
+        this.peer = null;
+      }
+      this.role = null;
+      this.roomCode = "";
+      this.pingMs = null;
+      this.guestOptionsActive = false;
+      this.hostConfig = null;
+      this.remoteInput = { dx: 0, dy: 0, kick: false };
+      this.sfxQueue.length = 0;
+      this.interpBall = null;
+      this.interpPlayers = null;
+      this.interpCam = null;
+      if (wasGuest && restoreOffline && typeof restoreOfflinePrefsAfterOnline === "function") {
+        restoreOfflinePrefsAfterOnline();
+      }
+      if (!silent) this.setStatus("idle", "");
+      else this.status = "idle";
+    },
+
+    async createRoom() {
+      this.disconnect(true, true);
+      this.role = "host";
+      this.setStatus("loading", "Cargando módulo online P2P...");
+      try {
+        await loadPeerJS();
+      } catch (err) {
+        this.disconnect(true, false);
+        this.setStatus("error", err.message);
+        return;
+      }
+
+      const tryOpen = (attemptsLeft) => {
+        if (this.role !== "host") return;
+        const code = this.generateRoomCode();
+        this.roomCode = code;
+        this.setStatus("loading", `Abriendo sala ${code}...`);
+
+        const peer = new window.Peer(ROOM_PREFIX + code, { config: ICE_CONFIG });
+        this.peer = peer;
+
+        peer.on("open", () => {
+          if (this.peer !== peer) return;
+          this.setStatus("waiting", `Sala ${code} lista. Comparte el código y espera al rival...`);
+        });
+
+        peer.on("connection", (conn) => {
+          if (this.peer !== peer) return;
+          if (this.conn && this.conn.open) {
+            try { conn.close(); } catch (_) {}
+            return;
+          }
+          this.setupConnection(conn);
+        });
+
+        peer.on("error", (err) => {
+          if (this.peer !== peer) return;
+          if (err && err.type === "unavailable-id" && attemptsLeft > 1) {
+            try { peer.destroy(); } catch (_) {}
+            this.peer = null;
+            tryOpen(attemptsLeft - 1);
+            return;
+          }
+          this.setStatus("error", "Error de red: " + (err.message || err.type || "desconocido"));
+        });
+      };
+
+      tryOpen(4);
+    },
+
+    async joinRoom(rawCode) {
+      const code = String(rawCode || "").replace(/\D/g, "").slice(0, 4);
+      if (code.length !== 4) {
+        this.setStatus("error", "Introduce un código de sala de 4 dígitos.");
+        return;
+      }
+      this.disconnect(true, true);
+      this.role = "guest";
+      this.roomCode = code;
+      this.setStatus("loading", "Cargando módulo online P2P...");
+      try {
+        await loadPeerJS();
+      } catch (err) {
+        this.disconnect(true, false);
+        this.setStatus("error", err.message);
+        return;
+      }
+
+      this.setStatus("connecting", `Conectando a la sala ${code}...`);
+      const peer = new window.Peer({ config: ICE_CONFIG });
+      this.peer = peer;
+
+      peer.on("open", () => {
+        if (this.peer !== peer) return;
+        const conn = peer.connect(ROOM_PREFIX + code, { reliable: false, serialization: "json" });
+        this.setupConnection(conn);
+      });
+
+      peer.on("error", (err) => {
+        if (this.peer !== peer) return;
+        let msg = "No se pudo conectar con la sala " + code + ".";
+        if (err && err.type === "peer-unavailable") msg = `La sala ${code} no existe o ya se cerró.`;
+        else if (err && err.message) msg = "Error de red: " + err.message;
+        this.role = null;
+        this.setStatus("error", msg);
+      });
+    },
+
+    setupConnection(conn) {
+      this.conn = conn;
+      conn.on("open", () => {
+        if (this.conn !== conn) return;
+        this.remoteInput = { dx: 0, dy: 0, kick: false };
+        this.setStatus("connected", this.role === "host"
+          ? "¡Rival conectado! Elige opciones y pulsa EMPEZAR."
+          : "¡Conectado! Esperando a que el servidor inicie el partido...");
+
+        if (this.role === "host") {
+          this.sendConfig();
+          this.pingTimer = setInterval(() => {
+            if (this.isHostActive()) {
+              try { this.conn.send({ t: "ping", ts: performance.now() }); } catch (_) {}
+            }
+          }, 2000);
+        }
+      });
+
+      conn.on("data", (msg) => {
+        if (this.conn !== conn || !msg || typeof msg !== "object") return;
+        this.handleMessage(msg);
+      });
+
+      conn.on("close", () => {
+        if (this.conn !== conn) return;
+        const wasGuest = this.role === "guest" || this.guestOptionsActive;
+        this.conn = null;
+        if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+        if (state.mode === "online" && state.phase !== "menu") {
+          state.paused = true;
+          state.banner = "CONEXION PERDIDA";
+          state.bannerSub = "EL RIVAL SE HA DESCONECTADO";
+        }
+        if (wasGuest) {
+          this.role = null;
+          this.guestOptionsActive = false;
+          this.hostConfig = null;
+          if (typeof restoreOfflinePrefsAfterOnline === "function") restoreOfflinePrefsAfterOnline();
+        }
+        this.setStatus("error", "El rival se ha desconectado.");
+      });
+
+      conn.on("error", (err) => {
+        if (this.conn !== conn) return;
+        this.setStatus("error", "Error de conexión P2P: " + (err.message || err.type || ""));
+      });
+    },
+
+    handleMessage(msg) {
+      if (msg.t === "ping") {
+        if (this.conn && this.conn.open) {
+          try { this.conn.send({ t: "pong", ts: msg.ts }); } catch (_) {}
+        }
+        return;
+      }
+      if (msg.t === "pong") {
+        this.pingMs = Math.max(1, Math.round(performance.now() - msg.ts));
+        if (this.onStatusChange) this.onStatusChange(this.status, "");
+        return;
+      }
+
+      if (this.role === "host") {
+        if (msg.t === "i") {
+          this.remoteInput.dx = Number(msg.dx) || 0;
+          this.remoteInput.dy = Number(msg.dy) || 0;
+          this.remoteInput.kick = !!msg.k;
+        }
+      } else if (this.role === "guest") {
+        if (msg.t === "cfg") {
+          this.applyHostConfig(msg);
+        } else if (msg.t === "start") {
+          TOURNAMENT.active = false;
+          state.mode = "online";
+          this.applyHostConfig(msg);
+          state.score = [0, 0];
+          state.half = 1;
+          state.clock = 0;
+          state.extraTime = false;
+          state.paused = false;
+          state.players = createPlayers();
+          state.ball = createBall();
+          this.interpBall = null;
+          this.interpPlayers = null;
+          this.interpCam = null;
+          AUDIO.init();
+          hideOverlay();
+          if (typeof applyOnlineFullscreen === "function") applyOnlineFullscreen();
+        } else if (msg.t === "menu") {
+          state.paused = true;
+          state.phase = "menu";
+          if (typeof showOverlay === "function") showOverlay();
+        } else if (msg.t === "s") {
+          this.applySnapshot(msg);
+        }
+      }
+    },
+
+    buildSnapshot() {
+      const b = state.ball;
+      const r1 = (v) => Math.round(v * 10) / 10;
+      const r2 = (v) => Math.round(v * 100) / 100;
+      const playersArr = new Array(state.players.length);
+      for (let i = 0; i < state.players.length; i++) {
+        const p = state.players[i];
+        let flags = 0;
+        if (p.celebrate) flags |= 1;
+        if (p.throwIn) flags |= 2;
+        if (p.kickTimer > 0) flags |= 4;
+        if (p.lungeTimer > 0) flags |= 8;
+        if (p.diveTimer > 0) flags |= 16;
+        if (p.fireLatch) flags |= 32;
+        const gkCode = GK_STATE_TO_CODE[p.gkState] || 0;
+        const latchedKv = (p.latchedKickVal !== null && p.latchedKickVal !== undefined) ? (p.latchedKickVal | 0) : 99;
+        playersArr[i] = [
+          r1(p.x), r1(p.y), r1(p.z || 0),
+          r1(p.vx), r1(p.vy),
+          p.dir | 0,
+          r2(p.animTime || 0),
+          flags,
+          latchedKv,
+          gkCode,
+          p.gkPhaseIdx | 0,
+        ];
+      }
+      const snap = {
+        t: "s",
+        ph: state.phase,
+        h: state.half,
+        cl: r1(state.clock),
+        sc: [state.score[0], state.score[1]],
+        et: state.extraTime ? 1 : 0,
+        ps: state.paused ? 1 : 0,
+        rt: state.restartType,
+        kv: state.kickVal | 0,
+        km: state.kickometerMode | 0,
+        cx: r1(state.camX),
+        cy: r1(state.camY),
+        c0: state.controlled[0] ? state.controlled[0].id : -1,
+        c1: state.controlled[1] ? state.controlled[1].id : -1,
+        tk: state.throwInTaker ? state.throwInTaker.id : -1,
+        b: [
+          r1(b.x), r1(b.y), r1(b.z),
+          r1(b.vx), r1(b.vy), r1(b.vz),
+          r1(b.rot),
+          b.crossedOverBar ? 1 : 0,
+          b.owner ? b.owner.id : -1,
+        ],
+        p: playersArr,
+      };
+      if (state.phase !== "play") {
+        snap.bn = state.banner;
+        snap.bs = state.bannerSub;
+      }
+      if (this.sfxQueue.length > 0) {
+        snap.sfx = this.sfxQueue.splice(0);
+      }
+      return snap;
+    },
+
+    applySnapshot(s) {
+      state.mode = "online";
+      const prevPhase = state.phase;
+      state.phase = s.ph;
+      state.half = s.h;
+      state.clock = s.cl;
+      state.score[0] = s.sc[0];
+      state.score[1] = s.sc[1];
+      state.extraTime = !!s.et;
+      state.paused = !!s.ps;
+      state.restartType = s.rt || "kickoff";
+      if (s.kv !== undefined) state.kickVal = s.kv | 0;
+      if (s.km !== undefined) state.kickometerMode = s.km | 0;
+      if (s.bn !== undefined) state.banner = s.bn;
+      if (s.bs !== undefined) state.bannerSub = s.bs;
+
+      if (!state.ball) state.ball = createBall();
+      if (!state.players || state.players.length !== s.p.length) state.players = createPlayers();
+
+      const snapTeleport = (prevPhase !== s.ph && (s.ph === "kickoff" || s.ph === "halftime"));
+
+      const b = state.ball;
+      const sb = s.b;
+      this.interpBall = { x: sb[0], y: sb[1], z: sb[2] };
+      b.vx = sb[3]; b.vy = sb[4]; b.vz = sb[5]; b.rot = sb[6];
+      b.crossedOverBar = !!sb[7];
+      b.owner = (sb[8] >= 0 && sb[8] < state.players.length) ? state.players[sb[8]] : null;
+      if (snapTeleport || Math.hypot(b.x - sb[0], b.y - sb[1]) > 45) {
+        b.x = sb[0]; b.y = sb[1]; b.z = sb[2];
+      }
+      b.prevX = b.x; b.prevY = b.y; b.prevZ = b.z;
+      b.bouncedThisTick = false;
+      b.tickAccum = 1;
+
+      if (!this.interpPlayers || this.interpPlayers.length !== s.p.length) {
+        this.interpPlayers = s.p.map(row => ({ x: row[0], y: row[1], z: row[2] }));
+      }
+      for (let i = 0; i < s.p.length; i++) {
+        const row = s.p[i];
+        const p = state.players[i];
+        this.interpPlayers[i].x = row[0];
+        this.interpPlayers[i].y = row[1];
+        this.interpPlayers[i].z = row[2];
+        if (snapTeleport || Math.hypot(p.x - row[0], p.y - row[1]) > 45) {
+          p.x = row[0]; p.y = row[1]; p.z = row[2];
+        }
+        p.vx = row[3]; p.vy = row[4];
+        p.dir = row[5];
+        p.animTime = row[6];
+        const flags = row[7];
+        p.celebrate = !!(flags & 1);
+        p.throwIn = !!(flags & 2);
+        p.kickTimer = (flags & 4) ? 0.1 : 0;
+        p.lungeTimer = (flags & 8) ? 0.1 : 0;
+        p.diveTimer = (flags & 16) ? 0.1 : 0;
+        p.fireLatch = !!(flags & 32);
+        p.latchedKickVal = row[8] === 99 ? null : row[8];
+        p.gkState = CODE_TO_GK_STATE[row[9]] || "idle";
+        p.gkPhaseIdx = row[10];
+      }
+
+      state.controlled[0] = (s.c0 >= 0 && s.c0 < state.players.length) ? state.players[s.c0] : null;
+      state.controlled[1] = (s.c1 >= 0 && s.c1 < state.players.length) ? state.players[s.c1] : null;
+      state.throwInTaker = (s.tk >= 0 && s.tk < state.players.length) ? state.players[s.tk] : null;
+
+      this.interpCam = { x: s.cx, y: s.cy };
+      if (snapTeleport || Math.abs(state.camX - s.cx) > 60) {
+        state.camX = s.cx; state.camY = s.cy;
+      }
+
+      if (s.sfx && s.sfx.length) {
+        for (const ev of s.sfx) {
+          const fn = ev[0], arg = ev[1];
+          if (typeof AUDIO[fn] === "function") AUDIO[fn](arg);
+        }
+      }
+      if (prevPhase !== "fulltime" && s.ph === "fulltime") {
+        setTimeout(() => { if (state.phase === "fulltime") AUDIO.syncMusicState(true); }, 950);
+      }
+    },
+
+    // Llamado cada frame en el Servidor tras update(dt)
+    tickHost(dt) {
+      if (!this.isHostActive() || state.mode !== "online" || state.phase === "menu") return;
+      this.snapAcc += dt;
+      if (this.snapAcc >= 1 / 30) {
+        this.snapAcc = 0;
+        try { this.conn.send(this.buildSnapshot()); } catch (_) {}
+      }
+    },
+
+    // Llamado cada frame en el Cliente en lugar de update(dt)
+    tickGuest(dt) {
+      // 1. Enviar controles del Cliente (J2) al Servidor
+      if (this.isGuestActive()) {
+        const inp = getLocalOnlineInput();
+        const rdx = Math.round(inp.dx * 100) / 100;
+        const rdy = Math.round(inp.dy * 100) / 100;
+        const kickChanged = inp.kick !== this.lastSentInput.kick;
+        const dirChanged = Math.abs(rdx - this.lastSentInput.dx) > 0.04 || Math.abs(rdy - this.lastSentInput.dy) > 0.04;
+        this.inputAcc += dt;
+        if (kickChanged || dirChanged || this.inputAcc >= 1 / 25) {
+          this.inputAcc = 0;
+          this.lastSentInput.dx = rdx;
+          this.lastSentInput.dy = rdy;
+          this.lastSentInput.kick = inp.kick;
+          try { this.conn.send({ t: "i", dx: rdx, dy: rdy, k: inp.kick ? 1 : 0 }); } catch (_) {}
+        }
+      }
+
+      if (state.paused || state.phase === "menu") {
+        AUDIO.updateCrowdBed(0, false);
+        return;
+      }
+
+      // 2. Interpolación suave a 60 FPS entre snapshots de 30 Hz
+      state.crowdTick += dt;
+      const k = Math.min(1, dt * 22);
+      if (this.interpBall && state.ball) {
+        state.ball.x += (this.interpBall.x - state.ball.x) * k;
+        state.ball.y += (this.interpBall.y - state.ball.y) * k;
+        state.ball.z += (this.interpBall.z - state.ball.z) * k;
+        state.ball.prevX = state.ball.x;
+        state.ball.prevY = state.ball.y;
+        state.ball.prevZ = state.ball.z;
+        state.ball.tickAccum = 1;
+      }
+      if (this.interpPlayers && state.players) {
+        for (let i = 0; i < state.players.length && i < this.interpPlayers.length; i++) {
+          const p = state.players[i], t = this.interpPlayers[i];
+          p.x += (t.x - p.x) * k;
+          p.y += (t.y - p.y) * k;
+          p.z += (t.z - p.z) * k;
+        }
+      }
+      if (this.interpCam) {
+        state.camX += (this.interpCam.x - state.camX) * Math.min(1, dt * 16);
+        state.camY += (this.interpCam.y - state.camY) * Math.min(1, dt * 16);
+      }
+
+      // 3. Murmullo dinámico del estadio con líneas de gol oblicuas 1:1
+      if (state.ball) {
+        const gl = CONFIG.goalLeftX(state.ball.y);
+        const gr = CONFIG.goalRightX(state.ball.y);
+        const distToNearestGoal = Math.min(Math.max(0, state.ball.x - gl), Math.max(0, gr - state.ball.x));
+        const excitement = Math.max(0, Math.min(1, 1 - distToNearestGoal / 180));
+        AUDIO.updateCrowdBed(state.phase === "goal" ? 1 : excitement, state.phase !== "fulltime");
+      }
+    },
   };
 
   return api;
@@ -1578,6 +2293,7 @@ const touchInput = { dx: 0, dy: 0, kick: false };
 let prevKickPressed = [false, false];
 
 window.addEventListener("keydown", e => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
   if (listeningAction) {
     e.preventDefault();
     if (e.code !== "Escape") {
@@ -1595,11 +2311,37 @@ window.addEventListener("keydown", e => {
   }
   keys.add(e.code);
   if (e.code === keybinds.pause && state.phase !== "menu" && overlay.classList.contains("hidden")) {
-    togglePause();
+    if (typeof NET === "undefined" || !NET.isGuestActive()) togglePause();
   }
   AUDIO.init();
 });
 window.addEventListener("keyup", e => keys.delete(e.code));
+
+// Lee los controles locales (J1 teclado / flechas / táctil) para enviar al Servidor cuando juegas como Cliente online
+function getLocalOnlineInput() {
+  let dx = 0, dy = 0, kick = false;
+  if (keys.has(keybinds.p1Left) || keys.has("ArrowLeft")) dx -= 1;
+  if (keys.has(keybinds.p1Right) || keys.has("ArrowRight")) dx += 1;
+  if (keys.has(keybinds.p1Up) || keys.has("ArrowUp")) dy -= 1;
+  if (keys.has(keybinds.p1Down) || keys.has("ArrowDown")) dy += 1;
+  kick = keys.has(keybinds.p1Kick) || touchInput.kick;
+  if (Math.abs(touchInput.dx) > 0.15 || Math.abs(touchInput.dy) > 0.15) {
+    dx = touchInput.dx; dy = touchInput.dy;
+  }
+  const rawMag = Math.hypot(dx, dy);
+  if (state.controlMode === "cpc") {
+    if (rawMag >= 0.22) {
+      const d8 = vecToDir(dx, dy, 0);
+      const raw = RITMAN.DIR8_RAW[d8];
+      dx = raw.x; dy = raw.y;
+    } else {
+      dx = 0; dy = 0;
+    }
+  } else if (rawMag > 1) {
+    dx /= rawMag; dy /= rawMag;
+  }
+  return { dx, dy, kick };
+}
 
 function getHumanInput(playerSlot) {
   let dx = 0, dy = 0, kick = false;
@@ -1612,6 +2354,21 @@ function getHumanInput(playerSlot) {
     kick = keys.has(keybinds.p1Kick) || touchInput.kick;
     if (Math.abs(touchInput.dx) > 0.15 || Math.abs(touchInput.dy) > 0.15) {
       dx = touchInput.dx; dy = touchInput.dy;
+    }
+  } else if (state.mode === "online") {
+    if (playerSlot === 0) {
+      if (keys.has(keybinds.p1Left) || keys.has("ArrowLeft")) dx -= 1;
+      if (keys.has(keybinds.p1Right) || keys.has("ArrowRight")) dx += 1;
+      if (keys.has(keybinds.p1Up) || keys.has("ArrowUp")) dy -= 1;
+      if (keys.has(keybinds.p1Down) || keys.has("ArrowDown")) dy += 1;
+      kick = keys.has(keybinds.p1Kick) || touchInput.kick;
+      if (Math.abs(touchInput.dx) > 0.15 || Math.abs(touchInput.dy) > 0.15) {
+        dx = touchInput.dx; dy = touchInput.dy;
+      }
+    } else if (typeof NET !== "undefined") {
+      dx = NET.remoteInput.dx;
+      dy = NET.remoteInput.dy;
+      kick = !!NET.remoteInput.kick;
     }
   } else if (state.mode === "2p") {
     if (playerSlot === 0) {
@@ -1739,10 +2496,10 @@ const FORMATION = [
 function createBall() {
   return {
     x: CONFIG.PITCH_W / 2,
-    y: CONFIG.PITCH_H / 2,
+    y: CONFIG.CENTER_Y,
     z: 0,
     prevX: CONFIG.PITCH_W / 2,
-    prevY: CONFIG.PITCH_H / 2,
+    prevY: CONFIG.CENTER_Y,
     prevZ: 0,
     vx: 0, vy: 0, vz: 0,
     rot: 0,
@@ -1802,7 +2559,8 @@ function getAttackDir(team) {
 
 function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
   const cx = CONFIG.PITCH_W / 2;
-  const cy = CONFIG.PITCH_H / 2;
+  const cy = CONFIG.CENTER_Y; // 0x64 - 0x27 = 61 exacto en MATCH2.PRG (centro del círculo central!)
+  const goalMidY = (CONFIG.GOAL_Y1 + CONFIG.GOAL_Y2) * 0.5;
   state.ball = createBall();
   state.ball.x = cx; state.ball.y = cy; state.ball.z = 0;
   state.ball.prevX = cx; state.ball.prevY = cy; state.ball.prevZ = 0;
@@ -1819,8 +2577,8 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
     p.homeX = (dir === 1 ? f.x : (1 - f.x)) * CONFIG.PITCH_W;
     p.homeY = f.y * CONFIG.PITCH_H;
     if (p.role === "GK") {
-      p.x = (dir === 1 ? 11 : CONFIG.PITCH_W - 11); // 0x32EB / 0x32FA literal: 0x0713 (11 px) / 0x08EC (10 px)
-      p.y = cy;
+      p.x = (dir === 1 ? (CONFIG.goalLeftX(goalMidY) + 11) : (CONFIG.goalRightX(goalMidY) - 11)); // 0x32EB / 0x32FA literal: 0x0713-Y / 0x08EC+Y
+      p.y = goalMidY;
     } else {
       // Posición 1:1 EXACTA de saque de centro de MATCH2.PRG (zona 0x0F: 0x62F6 sacador / 0x625A defensor)!
       const kp = RITMAN.getKickoffPos(idx - 1, dir, p.team === kickoffTeam);
@@ -1896,6 +2654,9 @@ function startNewMatch() {
   state.banner = TOURNAMENT.active ? TOURNAMENT.roundNames[TOURNAMENT.round] : "SAQUE DE CENTRO";
   state.bannerSub = `${TEAMS[state.teamIdx[0]].name}  VS  ${TEAMS[state.teamIdx[1]].name}`;
   AUDIO.whistle(false);
+  if (state.mode === "online" && typeof NET !== "undefined" && NET.isHostActive()) {
+    NET.sendMatchStart();
+  }
   hideOverlay();
 }
 
@@ -2106,11 +2867,15 @@ function predictBallTrajectory() {
       }
     }
 
-    // 0x36D7, 0x36D8, 0x36D0: cruce exacto por el plano predictor (0x071A = 18 px izq / 0x08E5 = PITCH_W-18 der, 7 px delante del portero!)
+    // 0x36D7, 0x36D8, 0x36D0: cruce exacto por el plano predictor oblicuo (0x071A-Y = goalLeftX(y)+18 / 0x08E5+Y = goalRightX(y)-18!)
     // 0x376E..0x3774 y 0x37B1..0x37B7: solo registra goalPred dentro de [0x30, 0x9C) = [GOAL_Y1 - 32, GOAL_Y2 + 32)
     if (!goalPred) {
-      if (vx < -0.05 && prevX > 18 && x <= 18) {
-        const frac = Math.max(0, Math.min(1, (prevX - 18) / Math.max(0.0001, prevX - x)));
+      const dLPrev = prevX - (CONFIG.goalLeftX(prevY) + 18);
+      const dLCur = x - (CONFIG.goalLeftX(y) + 18);
+      const dRPrev = (CONFIG.goalRightX(prevY) - 18) - prevX;
+      const dRCur = (CONFIG.goalRightX(y) - 18) - x;
+      if (vx < -0.05 && dLPrev > 0 && dLCur <= 0) {
+        const frac = Math.max(0, Math.min(1, dLPrev / Math.max(0.0001, dLPrev - dLCur)));
         const gy = prevY + (y - prevY) * frac;
         if (gy >= CONFIG.GOAL_Y1 - 32 && gy < CONFIG.GOAL_Y2 + 32) {
           goalPred = {
@@ -2120,8 +2885,8 @@ function predictBallTrajectory() {
             ticks: (t - 1) + frac,
           };
         }
-      } else if (vx > 0.05 && prevX < CONFIG.PITCH_W - 18 && x >= CONFIG.PITCH_W - 18) {
-        const frac = Math.max(0, Math.min(1, (CONFIG.PITCH_W - 18 - prevX) / Math.max(0.0001, x - prevX)));
+      } else if (vx > 0.05 && dRPrev > 0 && dRCur <= 0) {
+        const frac = Math.max(0, Math.min(1, dRPrev / Math.max(0.0001, dRPrev - dRCur)));
         const gy = prevY + (y - prevY) * frac;
         if (gy >= CONFIG.GOAL_Y1 - 32 && gy < CONFIG.GOAL_Y2 + 32) {
           goalPred = {
@@ -2134,11 +2899,12 @@ function predictBallTrajectory() {
       }
     }
 
-    // 0x374D..0x37CD: detiene la simulación al llegar a las líneas del campo o detenerse en el suelo.
-    // IMPORTANTE: si un tiro raso pierde glide pero sigue rodando hacia portería, captura p1/p2 sin abortar goalPred!
-    if (y < 2 || y > CONFIG.PITCH_H - 2 || x < 2 || x > CONFIG.PITCH_W - 2) {
-      x = Math.max(2, Math.min(CONFIG.PITCH_W - 2, x));
+    // 0x374D..0x37CD: detiene la simulación al llegar a las líneas oblicuas del campo o detenerse en el suelo.
+    const minPredX = CONFIG.goalLeftX(y) + 2;
+    const maxPredX = CONFIG.goalRightX(y) - 2;
+    if (y < 2 || y > CONFIG.PITCH_H - 2 || x < minPredX || x > maxPredX) {
       y = Math.max(2, Math.min(CONFIG.PITCH_H - 2, y));
+      x = Math.max(CONFIG.goalLeftX(y) + 2, Math.min(CONFIG.goalRightX(y) - 2, x));
       break;
     }
     if (hitStopOnGround) {
@@ -2207,7 +2973,7 @@ function autoSelectNearest(team) {
   if (state.manualGK && isTeamHuman(team)) {
     const gk = state.players.find(p => p.team === team && p.role === "GK");
     const dir = getAttackDir(team);
-    const goalX = dir === 1 ? 0 : CONFIG.PITCH_W;
+    const goalX = dir === 1 ? CONFIG.goalLeftX(b.y) : CONFIG.goalRightX(b.y);
     const distFromOwnGoal = (b.x - goalX) * dir;
     const inOwnBox = distFromOwnGoal >= -4 && distFromOwnGoal < 78 && b.y > 22 && b.y < 114;
     const rivalThreat = !b.owner || b.owner.team !== team;
@@ -2350,7 +3116,7 @@ function startGkAction(gk, action) {
 function updateGoalkeeper(gk, dt) {
   const b = state.ball;
   const dir = getAttackDir(gk.team);
-  const goalX = dir === 1 ? 11 : CONFIG.PITCH_W - 11; // 0x32EB / 0x32FA literal (0x0713 / 0x08EC)
+  const goalX = dir === 1 ? (CONFIG.goalLeftX(gk.y) + 11) : (CONFIG.goalRightX(gk.y) - 11); // 0x32EB / 0x32FA literal (0x0713-Y / 0x08EC+Y)
   const ballDistX = (b.x - goalX) * dir;
   const gkTickSec = 1 / ((5 / 8) * RITMAN.TICK_HZ); // 1 tick de jugador/portero 5/8 (0x01FC) para salto y estirada!
 
@@ -2418,8 +3184,9 @@ function updateGoalkeeper(gk, dt) {
       gk.vx *= 0.65; gk.vy *= 0.65;
       gk.dir = dir === 1 ? 0 : 4;
     }
-    const minX = dir === 1 ? 6 : CONFIG.PITCH_W - 64;
-    const maxX = dir === 1 ? 64 : CONFIG.PITCH_W - 6;
+    const gl = CONFIG.goalLeftX(gk.y), gr = CONFIG.goalRightX(gk.y);
+    const minX = dir === 1 ? gl + 6 : gr - 64;
+    const maxX = dir === 1 ? gl + 64 : gr - 6;
     gk.x = Math.max(minX, Math.min(maxX, gk.x));
     gk.y = Math.max(CONFIG.GOAL_Y1 - 10, Math.min(CONFIG.GOAL_Y2 + 10, gk.y));
 
@@ -2492,7 +3259,7 @@ function updateGoalkeeper(gk, dt) {
   // - 0x32D8..0x32FB: misma velocidad 5/8 (1 px/tick en Y, 2 px/tick en X) en los 3 niveles; la dificultad (0x0156) solo cambia el retardo de estirada 0x1FE8 (9 / 5 / 1 ticks)!
   const rawTargetY = shotIncoming ? gp.y : (b.owner ? b.y : pred.p2.y);
   const targetY = Math.max(CONFIG.GOAL_Y1, Math.min(CONFIG.GOAL_Y2, rawTargetY));
-  const targetX = goalX;
+  const targetX = dir === 1 ? (CONFIG.goalLeftX(targetY) + 11) : (CONFIG.goalRightX(targetY) - 11); // 0x32EB / 0x32FA literal!
 
   const dx = targetX - gk.x, dy = targetY - gk.y;
   const dist = Math.hypot(dx, dy);
@@ -2559,9 +3326,21 @@ function steerAI21(p, tx, ty, deadX, deadY, spd, dt, animRate, longestAxisFirst 
     else my = dy > 0 ? 1 : -1;
   }
   const nd = rawAxesToDir(mx, my, p.dir);
+  // Histéresis mínima de 1 tick Z80 (60 ms) al alternar entre direcciones adyacentes para evitar parpadeo/blur de 2 sprites a 60 Hz
+  if (p.aiDirHold > 0) p.aiDirHold = Math.max(0, p.aiDirHold - dt);
+  let useDir = nd;
+  const dirDiff = Math.min((nd - p.dir + 8) & 7, (p.dir - nd + 8) & 7);
+  if (nd !== p.dir && dirDiff === 1 && p.aiDirHold > 0 && Math.hypot(p.vx, p.vy) > 4) {
+    useDir = p.dir;
+    const rawHold = RITMAN.DIR8_RAW[useDir];
+    mx = rawHold.x;
+    my = rawHold.y;
+  } else if (nd !== p.dir) {
+    p.aiDirHold = 0.06;
+  }
   p.vx = mx * spd;
   p.vy = my * spd;
-  p.dir = nd;
+  p.dir = useDir;
   p.animTime += dt * animRate;
   return true;
 }
@@ -2580,8 +3359,8 @@ function updatePlayerAI(p, dt) {
   // la dificultad (0x0156 = 0/1/2) controla vacilaciones (0x2AB7), marcaje (0x2A26) y precisión de salto (0x29AA)!
   const effDiff = isHumanTeam ? 1 : state.difficulty;
   const diffSpeed = [0.86, 0.94, 1.00][effDiff];
-  const oppGoalX = dir === 1 ? CONFIG.PITCH_W : 0;
-  const oppGoalY = CONFIG.PITCH_H / 2;
+  const oppGoalY = (CONFIG.GOAL_Y1 + CONFIG.GOAL_Y2) * 0.5;
+  const oppGoalX = dir === 1 ? CONFIG.goalRightX(oppGoalY) : CONFIG.goalLeftX(oppGoalY);
 
   // 0x06AD + 0x1D25: ESTRICTAMENTE 1 ÚNICO PERSEGUIDOR ACTIVO POR EQUIPO!
   // Los otros 5 jugadores de campo van SIEMPRE directo a su zona de formación (0x326A), jamás se apelotonan!
@@ -2676,7 +3455,7 @@ function updatePlayerAI(p, dt) {
         // Comprueba que el destino del pase no salga por la banda
         const endY = p.y + leadY;
         const endX = p.x + leadX;
-        if (endY < 10 || endY > CONFIG.PITCH_H - 10 || endX < 20 || endX > CONFIG.PITCH_W - 20) continue;
+        if (endY < 10 || endY > CONFIG.PITCH_H - 10 || endX < CONFIG.goalLeftX(endY) + 20 || endX > CONFIG.goalRightX(endY) - 20) continue;
 
         // Comprueba si un rival bloquea la línea de pase en coordenadas 2:1
         const n2x = leadX / Math.max(1, dMate), n2y = (leadY * 2) / Math.max(1, dMate);
@@ -2811,7 +3590,7 @@ function updatePlayerAI(p, dt) {
         }
       }
     }
-    tx = Math.max(16, Math.min(CONFIG.PITCH_W - 16, tx));
+    tx = Math.max(CONFIG.goalLeftX(ty) + 16, Math.min(CONFIG.goalRightX(ty) - 16, tx));
     ty = Math.max(6, Math.min(CONFIG.PITCH_H - 6, ty));
 
     const arrived = Math.abs(tx - p.x) <= 3.0 && Math.abs(ty - p.y) <= 2.0;
@@ -3326,16 +4105,19 @@ function resolveGoalFrame3D(prevX = null, prevY = null, prevZ = null) {
   const BAR_BOT = 29.0; // 0x21 - 4 = 0x1D
   const BAR_TOP = 33.0; // 0x21 exacto!
   const R_POST = 2.0;   // Radio físico poste+balón (0x27D0: rad=1 + grosor poste -> cero zona muerta respecto a GOAL_Y1..GOAL_Y2!)
-  const goals = [{ gx: 0, side: -1 }, { gx: CONFIG.PITCH_W, side: 1 }];
+  const goalSides = [-1, 1];
 
-  for (const g of goals) {
-    const backX = g.gx + g.side * CONFIG.GOAL_DEPTH;
-    const inDepthX = g.side < 0
-      ? (b.x < g.gx && b.x > backX - 2)
-      : (b.x > g.gx && b.x < backX + 2);
-    const inRoofX = g.side < 0
-      ? (b.x <= g.gx + 1.5 && b.x >= backX - 1.5)
-      : (b.x >= g.gx - 1.5 && b.x <= backX + 1.5);
+  for (const side of goalSides) {
+    const gx = side < 0 ? CONFIG.goalLeftX(b.y) : CONFIG.goalRightX(b.y);
+    const prevGx = side < 0 ? CONFIG.goalLeftX(py) : CONFIG.goalRightX(py);
+    const backX = gx + side * CONFIG.GOAL_DEPTH;
+    const prevBackX = prevGx + side * CONFIG.GOAL_DEPTH;
+    const inDepthX = side < 0
+      ? (b.x < gx && b.x > backX - 2)
+      : (b.x > gx && b.x < backX + 2);
+    const inRoofX = side < 0
+      ? (b.x <= gx + 1.5 && b.x >= backX - 1.5)
+      : (b.x >= gx - 1.5 && b.x <= backX + 1.5);
 
     // 1. TECHO EXTERIOR Y CARA SUPERIOR DEL LARGUERO (0x2927..0x2978 -> 0x34A0):
     //    Cuando el balón cae (b.vz < 0) a z = 33 (0x21) sobre el larguero o el techo de la red -> invierte vz al 100%, vx/vy INTACTOS, sonido 0x83!
@@ -3355,18 +4137,19 @@ function resolveGoalFrame3D(prevX = null, prevY = null, prevZ = null) {
       }
     }
 
-    // 2. POSTES VERTICALES (0x27D0..0x2853: 0 <= z < 33 en y = GOAL_Y1 y y = GOAL_Y2):
+    // 2. POSTES VERTICALES (0x27D0..0x2853: 0 <= z < 33 en postes exactos (32,40)/(-16,88) izq y (688,40)/(736,88) der!):
     //    - Cara frontal (0x2808): vx = -vx * 0.50, vy = vy * 0.50, vz INTACTO, sonido 0x85!
     //    - Cara lateral (0x2832): vy = -vy (100%), vx y vz INTACTOS, sonido 0x85!
     if (b.z < BAR_TOP) {
       for (const postY of [CONFIG.GOAL_Y1, CONFIG.GOAL_Y2]) {
-        const dx = b.x - g.gx, dy = b.y - postY;
+        const postX = side < 0 ? CONFIG.goalLeftX(postY) : CONFIG.goalRightX(postY);
+        const dx = b.x - postX, dy = b.y - postY;
         if (Math.abs(dx) < R_POST + 0.5 && Math.abs(dy) < R_POST) {
-          const prevDx = px - g.gx, prevDy = py - postY;
+          const prevDx = px - postX, prevDy = py - postY;
           const hitFront = Math.abs(prevDx) >= Math.abs(prevDy);
           if (hitFront) {
-            b.x = g.gx + (prevDx >= 0 ? 1 : -1) * (R_POST + 0.5);
-            if ((b.x - g.gx) * b.vx < 0) {
+            b.x = postX + (prevDx >= 0 ? 1 : -1) * (R_POST + 0.5);
+            if ((b.x - postX) * b.vx < 0) {
               b.vx = -b.vx * 0.50;
               b.vy =  b.vy * 0.50;
               AUDIO.post(); // 0x85 LITERAL (0x284E)
@@ -3382,16 +4165,16 @@ function resolveGoalFrame3D(prevX = null, prevY = null, prevZ = null) {
       }
     }
 
-    // 3. LARGUERO HORIZONTAL (0x27F0..0x2808: GOAL_Y1 <= y <= GOAL_Y2, 29 <= z < 33 al cruzar la línea de gol!):
+    // 3. LARGUERO HORIZONTAL OBLICUO (0x27F0..0x2808: GOAL_Y1 <= y <= GOAL_Y2, 29 <= z < 33 al cruzar la línea de gol oblicua!):
     //    - Cara frontal (0x2808): vx = -vx * 0.50, vy = vy * 0.50, vz INTACTO, sonido 0x85!
     if (b.y >= CONFIG.GOAL_Y1 - 1 && b.y <= CONFIG.GOAL_Y2 + 1 && b.z >= BAR_BOT && b.z < BAR_TOP) {
-      const crossedBarPlane = (Math.abs(b.x - g.gx) <= 2.2) ||
-        (g.side < 0 && px >= g.gx && b.x < g.gx) ||
-        (g.side > 0 && px <= g.gx && b.x > g.gx);
+      const crossedBarPlane = (Math.abs(b.x - gx) <= 2.2) ||
+        (side < 0 && px >= prevGx && b.x < gx) ||
+        (side > 0 && px <= prevGx && b.x > gx);
       if (crossedBarPlane) {
-        const fromField = (g.side < 0 ? px >= g.gx : px <= g.gx);
-        b.x = fromField ? (g.gx - g.side * 2.3) : (g.gx + g.side * 2.3);
-        if ((fromField && b.vx * g.side > 0) || (!fromField && b.vx * g.side < 0)) {
+        const fromField = (side < 0 ? px >= prevGx : px <= prevGx);
+        b.x = fromField ? (gx - side * 2.3) : (gx + side * 2.3);
+        if ((fromField && b.vx * side > 0) || (!fromField && b.vx * side < 0)) {
           b.vx = -b.vx * 0.50; // 0x2808 LITERAL!
           b.vy =  b.vy * 0.50; // 0x2808 LITERAL (vz INTACTO!)
           b.crossedOverBar = false;
@@ -3405,15 +4188,15 @@ function resolveGoalFrame3D(prevX = null, prevY = null, prevZ = null) {
     //    - Cualquier impacto contra la red lateral (interior o exterior), red trasera o techo interior detiene EN SECO (vx=vy=vz=0) + sonido 0x82!
     if (b.z < BAR_TOP && !b.crossedOverBar) {
       const wasInsideY = py >= CONFIG.GOAL_Y1 && py < CONFIG.GOAL_Y2;
-      const wasBehindBack = g.side < 0 ? (px <= backX) : (px >= backX);
+      const wasBehindBack = side < 0 ? (px <= prevBackX) : (px >= prevBackX);
       let hitNet = false;
 
       if (inDepthX) {
         if (wasInsideY && !wasBehindBack) {
           // BALÓN DENTRO DE LA PORTERÍA: red trasera, redes laterales interiores y techo interior (0x2854..0x2871 + 0x2930)
-          if ((g.side < 0 && b.x <= backX + 1.5) || (g.side > 0 && b.x >= backX - 1.5)) {
+          if ((side < 0 && b.x <= backX + 1.5) || (side > 0 && b.x >= backX - 1.5)) {
             if (Math.hypot(b.vx, b.vy) > 4) hitNet = true;
-            b.x = backX - g.side * 1.5;
+            b.x = backX - side * 1.5;
             b.vx = 0; b.vy = 0; b.vz = 0; // 0x3A73 LITERAL!
           }
           if (b.y <= CONFIG.GOAL_Y1 + 1.5) {
@@ -3446,9 +4229,9 @@ function resolveGoalFrame3D(prevX = null, prevY = null, prevZ = null) {
       }
       // Choque contra el EXTERIOR de la red trasera desde detrás de portería
       if (wasBehindBack && b.y >= CONFIG.GOAL_Y1 && b.y < CONFIG.GOAL_Y2) {
-        if ((g.side < 0 && b.x >= backX - 1.5) || (g.side > 0 && b.x <= backX + 1.5)) {
+        if ((side < 0 && b.x >= backX - 1.5) || (side > 0 && b.x <= backX + 1.5)) {
           if (Math.hypot(b.vx, b.vy) > 4) hitNet = true;
-          b.x = backX + g.side * 1.5;
+          b.x = backX + side * 1.5;
           b.vx = 0; b.vy = 0; b.vz = 0;
         }
       }
@@ -3466,7 +4249,7 @@ function updatePhysics(dt) {
   // Kickometer GLOBAL 1:1 (0x0189..0x0199 + 0x44E4): oscila de forma continua durante todo el juego
   updateGlobalKickometer(dt);
 
-  // Reloj maestro único de MATCH2.PRG (18.50 Hz reales en Clásica CPC)
+  // Reloj maestro único de MATCH2.PRG (16.67 Hz reales [3 VBlanks PAL] en Clásica CPC)
   if (state.postFlash > 0) state.postFlash -= dt;
   if (b.netSoundCd > 0) b.netSoundCd -= dt;
 
@@ -3481,7 +4264,7 @@ function updatePhysics(dt) {
   // el equipo que no saca espera en su campo (con brazos en alto si acaba de meter gol, 1:1 Amstrad CPC!)
   if (state.kickoffPending) {
     const moved = b.owner !== null
-      || Math.hypot(b.x - CONFIG.PITCH_W / 2, b.y - CONFIG.PITCH_H / 2) > 2.5
+      || Math.hypot(b.x - CONFIG.PITCH_W / 2, b.y - CONFIG.CENTER_Y) > 2.5
       || Math.hypot(b.vx, b.vy) > 2;
     if (moved) {
       state.kickoffPending = false;
@@ -3555,8 +4338,8 @@ function updatePhysics(dt) {
     const yScale = 0.50;
     p.x += (p.vx + p.impX) * dt;
     p.y += (p.vy + p.impY) * yScale * dt;
-    p.x = Math.max(-14, Math.min(CONFIG.PITCH_W + 14, p.x));
     p.y = Math.max(-5, Math.min(CONFIG.PITCH_H + 6, p.y));
+    p.x = Math.max(CONFIG.goalLeftX(p.y) - 14, Math.min(CONFIG.goalRightX(p.y) + 14, p.x));
   }
 
   // Choques entre jugadores y robo (modo CPC rígido o físico HTML5)
@@ -3600,7 +4383,7 @@ function updatePhysics(dt) {
       }
     }
   } else {
-    // INTEGRACIÓN 100% DISCRETA BIT-A-BIT DE MATCH2.PRG (0x3930..0x3AB8 @ 18.50 Hz reales en Clásica CPC!):
+    // INTEGRACIÓN 100% DISCRETA BIT-A-BIT DE MATCH2.PRG (0x3930..0x3AB8 @ 16.67 Hz reales [3 VBlanks PAL] en Clásica CPC!):
     // - 0x3934: si glideTicks > 0 -> decrementa 1 y NO aplica fricción; si era 0 y Z_hi == 0 (z < 1.0) -> 0x3A96 (vx, vy *= 3/4)
     // - 0x397B..0x39FD: suma vxTick, vyTick al balón (evaluando colisiones en 3 micro-pasos para evitar túnel en postes/larguero/portero)
     // - 0x39FE..0x3A3F: si z < 1.0 && 0 <= vzTick < 0.25 -> z=0, vz=0; si no -> vzTick -= 20/256; z += vzTick; si z < 0 -> z = -z, vzTick = -vzTick * 0.50 + sonido 0x80!
@@ -3678,16 +4461,20 @@ function updatePhysics(dt) {
           b.z = startZ + (endZ - startZ) * frac;
         }
 
-        // 0x3AF9 LITERAL (CP 0x21 -> 33): detecta la altura exacta al cruzar la línea de gol (x = 0 o x = PITCH_W):
+        // 0x3AF9 LITERAL (CP 0x21 -> 33): detecta la altura exacta al cruzar la línea de gol oblicua (72-y / 648+y):
         // si cruza con z >= 33 (por encima del larguero), queda marcado crossedOverBar y jamás puede caer dentro!
-        if (b.x >= 0 && b.x <= CONFIG.PITCH_W) {
+        const glNow = CONFIG.goalLeftX(b.y), grNow = CONFIG.goalRightX(b.y);
+        const glPrev = CONFIG.goalLeftX(prevStepY), grPrev = CONFIG.goalRightX(prevStepY);
+        if (b.x >= glNow && b.x <= grNow) {
           b.crossedOverBar = false;
-        } else if (prevStepX <= CONFIG.PITCH_W && b.x > CONFIG.PITCH_W) {
-          const cf = (CONFIG.PITCH_W - prevStepX) / Math.max(0.0001, b.x - prevStepX);
+        } else if (prevStepX <= grPrev && b.x > grNow) {
+          const dPrev = grPrev - prevStepX, dNow = b.x - grNow;
+          const cf = dPrev / Math.max(0.0001, dPrev + dNow);
           const zCross = prevStepZ + (b.z - prevStepZ) * cf;
           if (zCross >= 33) b.crossedOverBar = true;
-        } else if (prevStepX >= 0 && b.x < 0) {
-          const cf = (0 - prevStepX) / Math.min(-0.0001, b.x - prevStepX);
+        } else if (prevStepX >= glPrev && b.x < glNow) {
+          const dPrev = prevStepX - glPrev, dNow = glNow - b.x;
+          const cf = dPrev / Math.max(0.0001, dPrev + dNow);
           const zCross = prevStepZ + (b.z - prevStepZ) * cf;
           if (zCross >= 33) b.crossedOverBar = true;
         }
@@ -3718,12 +4505,14 @@ function checkBoundariesAndGoals() {
   const b = state.ball;
 
   // 0x3AD5..0x3C07 LITERAL de MATCH2.PRG:
-  // En el instante exacto en que el balón cruza la línea de gol (x < 0 = 0x0708 o x > PITCH_W = 0x08F6):
+  // En el instante exacto en que el balón cruza la línea de gol oblicua (x < 72-y = 0x0708-Y o x > 648+y = 0x08F6+Y):
   //   - Si GOAL_Y1 <= y < GOAL_Y2 (0x50..0x7C) Y z < 33 (0x21) Y !crossedOverBar -> ¡GOL! (salvo saque de banda directo 0x3B12)
   //   - Si no -> ¡FUERA! (córner si último toque defensor, saque de puerta si atacante)
-  if (b.x < 0 || b.x > CONFIG.PITCH_W) {
-    const isRightEnd = b.x > CONFIG.PITCH_W;
-    const isTop = b.y < CONFIG.PITCH_H / 2;
+  const gl = CONFIG.goalLeftX(b.y);
+  const gr = CONFIG.goalRightX(b.y);
+  if (b.x < gl || b.x > gr) {
+    const isRightEnd = b.x > gr;
+    const isTop = b.y < CONFIG.CENTER_Y; // 0x3BAB / 0x3BF0: CP 0x64 (y=61 exacto!)
     const defendingTeam = (getAttackDir(0) === (isRightEnd ? -1 : 1)) ? 0 : 1;
     const inGoalY = b.y >= CONFIG.GOAL_Y1 && b.y < CONFIG.GOAL_Y2;
 
@@ -3731,8 +4520,8 @@ function checkBoundariesAndGoals() {
       // 0x3B12 (RL C; JP C, 0x3B92): NO vale gol directo de saque de banda! Si entra sin tocar a nadie -> saque de puerta!
       if (state.indirectThrowIn) {
         state.indirectThrowIn = false;
-        const gx = isRightEnd ? CONFIG.PITCH_W - 42 : 42;
-        const gy = isTop ? 38 : CONFIG.PITCH_H - 38;
+        const gy = isTop ? 32 : 96; // sy=79 (y=32) o sy=143 (y=96) exactos!
+        const gx = isRightEnd ? (CONFIG.goalRightX(gy) - 24) : (CONFIG.goalLeftX(gy) + 24); // 0x3BAB: esquina frontal exacta del área pequeña!
         triggerSetPiece("SAQUE DE PUERTA", defendingTeam, gx, gy, "goalkick");
         return;
       }
@@ -3754,14 +4543,14 @@ function checkBoundariesAndGoals() {
     if (inGoalY && b.z >= 33) b.crossedOverBar = true;
     state.indirectThrowIn = false;
     if (state.lastTouchTeam === defendingTeam) {
-      // Córner (0x3BF0): balón exactamente en el vértice de la esquina superior o inferior
-      const cx = isRightEnd ? CONFIG.PITCH_W - 4 : 4;
-      const cy = isTop ? 3 : CONFIG.PITCH_H - 3;
+      // Córner (0x3BF0): balón exactamente en el vértice oblicuo superior (74, 1 / 646, 1) o inferior (-70, 143 / 790, 143)
+      const cy = isTop ? 1 : CONFIG.PITCH_H - 1;
+      const cx = isRightEnd ? (CONFIG.goalRightX(cy) - 2) : (CONFIG.goalLeftX(cy) + 2);
       triggerSetPiece("SAQUE DE ESQUINA", 1 - defendingTeam, cx, cy, "corner");
     } else {
-      // Saque de puerta (0x3BAB): balón en la esquina superior o inferior del área pequeña
-      const gx = isRightEnd ? CONFIG.PITCH_W - 42 : 42;
-      const gy = isTop ? 38 : CONFIG.PITCH_H - 38;
+      // Saque de puerta (0x3BAB): esquina frontal superior (64, 32 / 656, 32) o inferior (0, 96 / 720, 96) del área pequeña!
+      const gy = isTop ? 32 : 96;
+      const gx = isRightEnd ? (CONFIG.goalRightX(gy) - 24) : (CONFIG.goalLeftX(gy) + 24);
       triggerSetPiece("SAQUE DE PUERTA", defendingTeam, gx, gy, "goalkick");
     }
     return;
@@ -3771,7 +4560,8 @@ function checkBoundariesAndGoals() {
   if (b.y < 0 || b.y > CONFIG.PITCH_H) {
     state.indirectThrowIn = false;
     const team = 1 - state.lastTouchTeam;
-    triggerSetPiece("SAQUE DE BANDA", team, Math.max(24, Math.min(CONFIG.PITCH_W - 24, b.x)), b.y < 0 ? 3 : CONFIG.PITCH_H - 3, "throw");
+    const ty = b.y < 0 ? 3 : CONFIG.PITCH_H - 3;
+    triggerSetPiece("SAQUE DE BANDA", team, Math.max(CONFIG.goalLeftX(ty) + 24, Math.min(CONFIG.goalRightX(ty) - 24, b.x)), ty, "throw");
   }
 }
 
@@ -3787,8 +4577,7 @@ function getJoystickDir9(dx, dy) {
 }
 
 // Tablas EXACTAS 1:1 de balón parado desensambladas de MATCH2.PRG (0x360D..0x36DC, Amstrad CPC)
-// Cada entrada: [vx_pitch, vy_z80, vz_z80] en px/tick para las 9 direcciones (0:S, 1:SE, 2:E, 3:NE, 4:N, 5:NW, 6:W, 7:SW, 8:NEUTRO)
-// En córners (T1/T2) se aplica la desproyección exacta del trapecio Z80 (vx_pitch = vx_z80 - vy_z80) porque render.js aplica projX().
+// Cada entrada: [vx_z80, vy_z80, vz_z80] LITERAL de ROM en px/tick (sin hacks de desproyección!) para las 9 direcciones (0:S..7:SW, 8:NEUTRO)
 const SET_PIECE_TABLES = {
   // 0x3694 (Tabla 5, estados 0x14-0x16): Saque de banda SUPERIOR (Y=0x27 -> hacia abajo +Y)
   throwTop: [
@@ -3802,17 +4591,17 @@ const SET_PIECE_TABLES = {
     [ 2.000,-1.625, 1.50], [ 0.000,-1.625, 1.50], [-2.000,-1.625, 1.50],
     [-2.000,-1.000, 1.00], [-2.250,-0.250, 1.50], [ 0.000,-1.375, 1.00],
   ],
-  // 0x3628 (Tabla 1, estado 0x10): Córner SUPERIOR-DERECHO (Y=0x27 -> hacia izq -X y abajo +Y; fondo izq espeja X y joyDir)
+  // 0x3628 (Tabla 1, estado 0x10) LITERAL DE ROM: Córner SUPERIOR-DERECHO (fondo izq espeja X y joyDir)
   cornerTopRight: [
-    [-1.625, 1.875, 2.75], [-0.375, 1.750, 2.50], [-0.250, 1.500, 2.50],
-    [-0.750, 2.000, 0.00], [-2.625, 1.375, 1.25], [-2.938, 0.188, 1.25],
-    [-2.000, 1.125, 2.50], [-2.375, 1.875, 2.75], [-1.250, 1.500, 2.50],
+    [ 0.250, 1.875, 2.75], [ 1.375, 1.750, 2.50], [ 1.250, 1.500, 2.50],
+    [ 1.250, 2.000, 0.00], [-1.250, 1.375, 1.25], [-2.750, 0.188, 1.25],
+    [-0.875, 1.125, 2.50], [-0.500, 1.875, 2.75], [ 0.250, 1.500, 2.50],
   ],
-  // 0x3643 (Tabla 2, estado 0x11): Córner INFERIOR-DERECHO (Y=0xB7 -> hacia izq -X y arriba -Y; fondo izq espeja X y joyDir)
+  // 0x3643 (Tabla 2, estado 0x11) LITERAL DE ROM: Córner INFERIOR-DERECHO (fondo izq espeja X y joyDir)
   cornerBotRight: [
-    [-2.000,-0.750, 1.25], [-0.500,-1.500, 0.00], [-0.125,-1.500, 2.50],
-    [-0.500,-1.750, 2.50], [-0.750,-2.250, 2.50], [-1.625,-1.875, 2.75],
-    [-1.625,-1.125, 2.50], [-3.312,-0.188, 1.25], [-1.000,-1.500, 2.50],
+    [-2.750,-0.750, 1.25], [-2.000,-1.500, 0.00], [-1.625,-1.500, 2.50],
+    [-2.250,-1.750, 2.50], [-3.000,-2.250, 2.50], [-3.500,-1.875, 2.75],
+    [-2.750,-1.125, 2.50], [-3.500,-0.188, 1.25], [-2.500,-1.500, 2.50],
   ],
   // 0x365E (Tabla 3, estado 0x12): Saque de puerta SUPERIOR-IZQUIERDO (Y=0x47 -> hacia der +X; fondo der espeja X y joyDir)
   goalkickTopLeft: [
@@ -3877,8 +4666,8 @@ function applySetPiece() {
     const d = Math.hypot(dx, dy);
     if (d < 54) {
       const ang = d > 1 ? Math.atan2(dy, dx) : 0;
-      p.x = Math.max(20, Math.min(CONFIG.PITCH_W - 20, b.x + Math.cos(ang) * 58));
       p.y = Math.max(16, Math.min(CONFIG.PITCH_H - 16, b.y + Math.sin(ang) * 58));
+      p.x = Math.max(CONFIG.goalLeftX(p.y) + 20, Math.min(CONFIG.goalRightX(p.y) - 20, b.x + Math.cos(ang) * 58));
     }
   }
 
@@ -3903,7 +4692,7 @@ function applySetPiece() {
 
   // SAQUE DE BANDA AUTÉNTICO (MATCH2.PRG 0x33E9..0x360C + zonas exactas 0x14..0x19 de 0x3B5D..0x3B70)
   if (state.restartType === "throw" && taker) {
-    const isTop = b.y < CONFIG.PITCH_H / 2;
+    const isTop = b.y < CONFIG.CENTER_Y;
     const atkDir = getAttackDir(taker.team);
     taker.x = b.x;
     taker.y = isTop ? -4 : CONFIG.PITCH_H + 4;
@@ -3918,7 +4707,9 @@ function applySetPiece() {
     if (isTeamHuman(taker.team)) state.controlled[taker.team] = taker;
 
     // 0x3B5D..0x3B70: 3 tercios en X (defensa=0, medio=1, ataque=2) espejados para el equipo defensor (2 - third)!
-    const normX = atkDir === 1 ? (b.x / CONFIG.PITCH_W) : (1 - b.x / CONFIG.PITCH_W);
+    const glT = CONFIG.goalLeftX(b.y), grT = CONFIG.goalRightX(b.y);
+    const fracX = (b.x - glT) / Math.max(1, grT - glT);
+    const normX = atkDir === 1 ? fracX : (1 - fracX);
     const third = normX < 0.333 ? 0 : (normX < 0.667 ? 1 : 2);
     const zone = (isTop ? 0x14 : 0x17) + third;
     assignSetPieceFormation(zone, taker.team, { isTop, third });
@@ -3929,7 +4720,7 @@ function applySetPiece() {
   // CÓRNER AUTÉNTICO (MATCH2.PRG 0x3BF0 + zonas exactas 0x10 arriba / 0x11 abajo)
   if (state.restartType === "corner" && taker) {
     const isRightEnd = b.x > CONFIG.PITCH_W / 2;
-    const isTop = b.y < CONFIG.PITCH_H / 2;
+    const isTop = b.y < CONFIG.CENTER_Y;
     const inwardX = isRightEnd ? -1 : 1;
     const inwardY = isTop ? 1 : -1;
     taker.x = b.x - inwardX * 6;
@@ -3948,12 +4739,12 @@ function applySetPiece() {
   // SAQUE DE PUERTA AUTÉNTICO (MATCH2.PRG 0x06F8 + 0x3BAB + zonas exactas 0x12 arriba / 0x13 abajo)
   if (state.restartType === "goalkick" && taker) {
     const isRightEnd = b.x > CONFIG.PITCH_W / 2;
-    const isTop = b.y < CONFIG.PITCH_H / 2;
+    const isTop = b.y < CONFIG.CENTER_Y;
     const outX = isRightEnd ? -1 : 1;
     const gk = state.players.find(p => p.team === taker.team && p.role === "GK");
     if (gk) {
-      gk.x = isRightEnd ? CONFIG.PITCH_W - 11 : 11;
-      gk.y = CONFIG.PITCH_H / 2;
+      gk.y = (CONFIG.GOAL_Y1 + CONFIG.GOAL_Y2) * 0.5;
+      gk.x = isRightEnd ? (CONFIG.goalRightX(gk.y) - 11) : (CONFIG.goalLeftX(gk.y) + 11);
       gk.dir = outX === 1 ? 0 : 4;
     }
     taker.x = b.x - outX * 10;
@@ -3987,15 +4778,15 @@ function previewSetPieceBounce(startX, startY, startZ, vxT, vyT, vzT) {
     x += vxT;
     y += vyT;
     if (z < 1 && vz >= 0 && vz < RITMAN.GROUND_BOUNCE_STOP_VZ) {
-      return { x, y, t, inBounds: x > 14 && x < CONFIG.PITCH_W - 14 && y > 6 && y < CONFIG.PITCH_H - 6 };
+      return { x, y, t, inBounds: x > CONFIG.goalLeftX(y) + 14 && x < CONFIG.goalRightX(y) - 14 && y > 6 && y < CONFIG.PITCH_H - 6 };
     }
     vz -= RITMAN.GRAVITY_PER_TICK;
     z += vz;
     if (z < 0) {
-      return { x, y, t, inBounds: x > 14 && x < CONFIG.PITCH_W - 14 && y > 6 && y < CONFIG.PITCH_H - 6 };
+      return { x, y, t, inBounds: x > CONFIG.goalLeftX(y) + 14 && x < CONFIG.goalRightX(y) - 14 && y > 6 && y < CONFIG.PITCH_H - 6 };
     }
   }
-  return { x, y, t: 90, inBounds: x > 14 && x < CONFIG.PITCH_W - 14 && y > 6 && y < CONFIG.PITCH_H - 6 };
+  return { x, y, t: 90, inBounds: x > CONFIG.goalLeftX(y) + 14 && x < CONFIG.goalRightX(y) - 14 && y > 6 && y < CONFIG.PITCH_H - 6 };
 }
 
 function updateThrowIn(dt) {
@@ -4003,7 +4794,7 @@ function updateThrowIn(dt) {
   const b = state.ball;
   if (!taker) { state.phase = "play"; return; }
   const type = state.restartType;
-  const isTop = b.y < CONFIG.PITCH_H / 2;
+  const isTop = b.y < CONFIG.CENTER_Y;
   const isRightEnd = b.x > CONFIG.PITCH_W / 2;
   const inwardY = isTop ? 1 : -1;
 
@@ -4018,8 +4809,9 @@ function updateThrowIn(dt) {
     if (d21 > maxDist21) maxDist21 = d21;
     const moved = steerAI21(p, p.throwTargetX, p.throwTargetY, 5, 3, CONFIG.PLAYER_SPEED * 0.90, mdt, 4.8, false);
     if (moved) {
-      p.x = Math.max(12, Math.min(CONFIG.PITCH_W - 12, p.x + p.vx * mdt));
-      p.y = Math.max(6, Math.min(CONFIG.PITCH_H - 6, p.y + p.vy * 0.50 * mdt));
+      const ny = Math.max(6, Math.min(CONFIG.PITCH_H - 6, p.y + p.vy * 0.50 * mdt));
+      p.y = ny;
+      p.x = Math.max(CONFIG.goalLeftX(ny) + 12, Math.min(CONFIG.goalRightX(ny) - 12, p.x + p.vx * mdt));
     } else {
       // Al llegar a su marca, se quedan quietos de pie mirando al balón (sin girar arbitrariamente hacia abajo!)
       p.animTime = 0;
@@ -4184,7 +4976,9 @@ function update(dt) {
   state.crowdTick += dt;
 
   // Murmullo continuo de estadio AY-3-8912: sube de intensidad al acercarse a las áreas (Z80 0xA195)
-  const distToNearestGoal = Math.min(state.ball.x, CONFIG.PITCH_W - state.ball.x);
+  const glB = CONFIG.goalLeftX(state.ball.y);
+  const grB = CONFIG.goalRightX(state.ball.y);
+  const distToNearestGoal = Math.min(Math.max(0, state.ball.x - glB), Math.max(0, grB - state.ball.x));
   const excitement = Math.max(0, Math.min(1, 1 - distToNearestGoal / 180));
   AUDIO.updateCrowdBed(state.phase === "goal" ? 1 : excitement, state.phase !== "fulltime");
 
@@ -4203,8 +4997,8 @@ function update(dt) {
     // Posesión sostenida en tercio ofensivo -> dispara 0x05 (como 0x026E..0x027A en MATCH2.PRG)
     const owner = state.ball.owner;
     const inAtkZone = owner && (
-      (getAttackDir(owner.team) === 1 && state.ball.x > CONFIG.PITCH_W - 175) ||
-      (getAttackDir(owner.team) === -1 && state.ball.x < 175)
+      (getAttackDir(owner.team) === 1 && state.ball.x > grB - 175) ||
+      (getAttackDir(owner.team) === -1 && state.ball.x < glB + 175)
     );
     if (inAtkZone) {
       state.crowdAtkHold += dt;
@@ -4282,8 +5076,10 @@ function update(dt) {
         b.y += b.vy / hz;
         if (state.phase === "out") {
           // Mantiene el balón despejado/salido dentro del perímetro visible mientras bota fuera
-          if (b.x < -38) { b.x = -38; b.vx = 0; }
-          if (b.x > CONFIG.PITCH_W + 38) { b.x = CONFIG.PITCH_W + 38; b.vx = 0; }
+          const glOut = CONFIG.goalLeftX(b.y) - 38;
+          const grOut = CONFIG.goalRightX(b.y) + 38;
+          if (b.x < glOut) { b.x = glOut; b.vx = 0; }
+          if (b.x > grOut) { b.x = grOut; b.vx = 0; }
           if (b.y < -14) { b.y = -14; b.vy = 0; }
           if (b.y > CONFIG.PITCH_H + 14) { b.y = CONFIG.PITCH_H + 14; b.vy = 0; }
         }
@@ -4322,6 +5118,9 @@ function update(dt) {
           if (TOURNAMENT.active) {
             state.phaseTimer = 0;
           } else {
+            if (state.mode === "online" && typeof NET !== "undefined" && NET.isHostActive()) {
+              NET.sendReturnToMenu();
+            }
             showOverlay();
             return;
           }
@@ -4361,17 +5160,17 @@ function update(dt) {
     }
   }
 
-  // Cámara lateral: modo "smooth" (Moderno con anticipación fluida) o "cpc" (centrada en el balón sin tirones ni parpadeos)
+  // Cámara lateral 1:1 con MATCH2.PRG (0x3CB5..0x3D90: sigue el X proyectado real del balón en el trapecio 45°!)
   const playH = CONFIG.VIEW_H - CONFIG.HUD_H - CONFIG.MINIMAP_H;
   const minCamX = -CONFIG.PITCH_MARGIN_X;
   const maxCamX = CONFIG.PITCH_W + CONFIG.PITCH_MARGIN_X - CONFIG.VIEW_W;
+  const focusObj = (state.cameraMode === "cpc" && state.ball.owner) ? state.ball.owner : state.ball;
+  const focusProjX = focusObj.x; // 1:1 directo en píxeles CPC (sin distorsión de projX!)
   if (state.cameraMode === "cpc") {
-    // Centrada en el portador (evita tirones de ±16px al girar con el balón) o en el balón libre, sin lookahead y con seguimiento limpio sin vibración de subpíxel!
-    const focusX = state.ball.owner ? state.ball.owner.x : state.ball.x;
-    const targetCamX = Math.max(minCamX, Math.min(maxCamX, focusX - CONFIG.VIEW_W / 2));
+    const targetCamX = Math.max(minCamX, Math.min(maxCamX, focusProjX - CONFIG.VIEW_W / 2));
     state.camX += (targetCamX - state.camX) * Math.min(1, dt * 14);
   } else {
-    const targetCamX = state.ball.x - CONFIG.VIEW_W / 2 + Math.max(-36, Math.min(36, state.ball.vx * 0.12));
+    const targetCamX = focusProjX - CONFIG.VIEW_W / 2 + Math.max(-36, Math.min(36, state.ball.vx * 0.12));
     state.camX += (Math.max(minCamX, Math.min(maxCamX, targetCamX)) - state.camX) * Math.min(1, dt * 7);
   }
 
@@ -4390,15 +5189,15 @@ function update(dt) {
  *     (Campo inclinado, porterías 3D con larguero y tirantes traseros,
  *      sprites originales NEX, portero en estirada, Kickometer -1|I|II|III)
  * ============================================================================ */
-// Perspectiva trapezoidal de 1 punto fiel al Z80 real (verificada en frame_pitch.png y frame_right_goal.png):
-// - En el centro del campo (x = PITCH_W/2), la línea es 100% VERTICAL RECTA (desplazamiento = 0).
-// - Hacia ambos fondos (áreas y líneas de gol), el campo se abre simétricamente en trapecio (±36 px).
+// Perspectiva trapezoidal 45° 100% EXACTA a MATCH2.PRG (0x4101/0x41FA: dx/dy = ±1 -> ±72 px sobre 144 px!):
+// - En el centro del campo (x = 360), la línea es 100% VERTICAL RECTA (desplazamiento = 0).
+// - Arriba (y=0): 576 px (72..648); en el centro (y=61): 698 px; en y=72: 720 px; abajo (y=144): 864 px (-72..792)!
 function projX(x, y) {
   const cx = CONFIG.PITCH_W * 0.5;
   const cy = CONFIG.PITCH_H * 0.5;
   const normX = (x - cx) / cx;
   const normY = (y - cy) / cy;
-  return x + normX * normY * 42;
+  return x + normX * normY * 72;
 }
 
 function strokeObliqueRect(x, y, w, h) {
@@ -4498,11 +5297,14 @@ function drawPixelText(str, x, y, color = "#ffffff", align = "left", scale = 1, 
 }
 
 function draw() {
+  ctx.imageSmoothingEnabled = false;
   const pal = PALETTES[state.paletteKey];
   const W = CONFIG.VIEW_W, H = CONFIG.VIEW_H;
   const playY = CONFIG.HUD_H; // 26: línea exacta del split raster en MATCH2.PRG (0x07D5: 0x1A = 26)
   const wallTop = 18;         // Muro rojo perimetral exacto de MATCH2.PRG (y=18..25, Pen 0 TOP = #800000)
   const playH = H - CONFIG.HUD_H - CONFIG.MINIMAP_H;
+  const camXi = Math.round(state.camX);
+  const camYi = Math.round(state.camY);
 
   // Muro perimetral rojo (y=18..25) + césped exterior (y=26..): dibujados ANTES de los jugadores
   // exactamente como en el Amstrad CPC para que jugadores y Kickometer se dibujen encima sin cortarse
@@ -4515,60 +5317,80 @@ function draw() {
   ctx.beginPath();
   ctx.rect(0, wallTop, W, playY + playH - wallTop);
   ctx.clip();
-  ctx.translate(Math.round(-state.camX), Math.round(playY - state.camY));
+  ctx.translate(-camXi, playY - camYi);
 
-  // 1. Césped limpio (uniforme en CPC/ZX, franjas sutiles en Next)
+  // 1. Césped limpio (uniforme en CPC/ZX, franjas recortadas al trapecio exacto en Next)
   if (pal.grass1 !== pal.grass2) {
-    const stripeW = 46;
-    for (let x = 0; x < CONFIG.PITCH_W; x += stripeW) {
-      ctx.fillStyle = ((x / stripeW) % 2 === 0) ? pal.grass1 : pal.grass2;
-      ctx.fillRect(x, 0, Math.min(stripeW, CONFIG.PITCH_W - x), CONFIG.PITCH_H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(projX(0, 0), 0);
+    ctx.lineTo(projX(CONFIG.PITCH_W, 0), 0);
+    ctx.lineTo(projX(CONFIG.PITCH_W, CONFIG.PITCH_H), CONFIG.PITCH_H);
+    ctx.lineTo(projX(0, CONFIG.PITCH_H), CONFIG.PITCH_H);
+    ctx.closePath();
+    ctx.clip();
+    const stripeW = 48;
+    for (let x = -72; x < CONFIG.PITCH_W + 72; x += stripeW) {
+      ctx.fillStyle = (Math.floor((x + 72) / stripeW) % 2 === 0) ? pal.grass1 : pal.grass2;
+      ctx.fillRect(x, 0, stripeW, CONFIG.PITCH_H);
     }
+    ctx.restore();
   } else {
     ctx.fillStyle = pal.grass1;
-    ctx.fillRect(0, 0, CONFIG.PITCH_W, CONFIG.PITCH_H);
+    ctx.fillRect(-CONFIG.PITCH_MARGIN_X, 0, CONFIG.PITCH_W + CONFIG.PITCH_MARGIN_X * 2, CONFIG.PITCH_H);
   }
 
-  // 2. Líneas del campo con perspectiva trapezoidal 1:1 con Amstrad CPC (capturas originales)
+  // 2. Líneas del campo 100% EXACTAS AL PÍXEL DE MATCH2.PRG (0x3DA5..0x446A):
+  //    (Coordenadas de pantalla CPC: sx = wx - 1688, y = sy - 47; cx = 2048 - 1688 = 360 = PITCH_W/2!)
   ctx.strokeStyle = pal.line;
   ctx.lineWidth = 1.4;
+  // Trapecio exterior 45° exacto: arriba (72..648 = 576 px), abajo (-72..792 = 864 px)
   strokeObliqueRect(0, 0, CONFIG.PITCH_W, CONFIG.PITCH_H);
-  // Línea de medio campo 100% vertical recta
+  // Línea de medio campo 100% vertical recta en x = 360 (0x0800)
   ctx.beginPath();
   ctx.moveTo(CONFIG.PITCH_W / 2, 0); ctx.lineTo(CONFIG.PITCH_W / 2, CONFIG.PITCH_H);
   ctx.stroke();
-  // Círculo central elíptico horizontal 2:1 (exacto a frame_pitch.png y capturas CPC!)
+  // Círculo central EXACTO de 0x4028 (10 franjas): centro (360, 61), ancho 125 px (rx=62.5), alto 41 px (ry=20.5)!
   ctx.beginPath();
-  ctx.ellipse(CONFIG.PITCH_W / 2, CONFIG.PITCH_H / 2, 44, 25, 0, 0, Math.PI * 2);
+  ctx.ellipse(CONFIG.PITCH_W / 2, CONFIG.CENTER_Y, 62.5, 20.5, 0, 0, Math.PI * 2);
   ctx.stroke();
-  // Áreas grandes (104px alto, 124px prof) y pequeñas (68px alto, 42px prof) escaladas al campo 864x144 exacto!
-  const penY = 20, penH = 104, penW = 124;
-  const sixY = 38, sixH = 68, sixW = 42;
-  strokeObliqueRect(0, penY, penW, penH);
-  strokeObliqueRect(0, sixY, sixW, sixH);
-  strokeObliqueRect(CONFIG.PITCH_W - penW, penY, penW, penH);
-  strokeObliqueRect(CONFIG.PITCH_W - sixW, sixY, sixW, sixH);
-  // Semicírculos ("D") de las áreas grandes proyectados con projX(x,y) para encajar exactos sobre la línea inclinada!
-  const drawPenaltyArc = (boxX, outSign) => {
+
+  const strokeQuad = (x1, y1, x2, y2, x3, y3, x4, y4) => {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
+    ctx.closePath();
+    ctx.stroke();
+  };
+  // Áreas grandes EXACTAS de 0x42AB (izq) y 0x4362 (der): sy=63..167 (y=16..120, alto 104 px)
+  // Profundidad real en perspectiva: 108 px arriba, 130.5 px centro, 160 px abajo (frente con pendiente 0.5!)
+  strokeQuad(56, 16, 164, 16, 112, 120, -48, 120);
+  strokeQuad(664, 16, 556, 16, 608, 120, 768, 120);
+  // Áreas pequeñas EXACTAS de 0x40CD (izq) y 0x41C5 (der): sy=79..143 (y=32..96, alto 64 px, profundidad 24 px!)
+  strokeQuad(40, 32, 64, 32, 0, 96, -24, 96);
+  strokeQuad(680, 32, 656, 32, 720, 96, 744, 96);
+
+  // Semicírculos ("D") de las áreas grandes EXACTOS de 0x3EF8 (izq) y 0x3E21 (der):
+  // y = 46..77 (sy=93..124, centro y=61.5), sobresalen 25.5 px desde la línea frontal inclinada (pendiente ±0.5)!
+  const drawPenaltyArc = (isRight) => {
     ctx.beginPath();
     for (let i = 0; i <= 18; i++) {
       const a = -Math.PI * 0.5 + (i / 18) * Math.PI;
-      const ax = boxX + outSign * Math.cos(a) * 22;
-      const ay = CONFIG.PITCH_H / 2 + Math.sin(a) * 22;
-      if (i === 0) ctx.moveTo(projX(ax, ay), ay);
-      else ctx.lineTo(projX(ax, ay), ay);
+      const ay = 61.5 + Math.sin(a) * 15.5;
+      const frontX = isRight ? (556 + (ay - 16) * 0.5) : (164 - (ay - 16) * 0.5);
+      const ax = frontX + (isRight ? -1 : 1) * Math.cos(a) * 25.5;
+      if (i === 0) ctx.moveTo(ax, ay);
+      else ctx.lineTo(ax, ay);
     }
     ctx.stroke();
   };
-  drawPenaltyArc(penW, 1);
-  drawPenaltyArc(CONFIG.PITCH_W - penW, -1);
-  // Punto central (pequeño círculo blanco) y puntos de penalti (a 84px de cada línea de gol)
-  ctx.beginPath();
-  ctx.arc(CONFIG.PITCH_W / 2, CONFIG.PITCH_H / 2, 2.2, 0, Math.PI * 2);
-  ctx.stroke();
+  drawPenaltyArc(false);
+  drawPenaltyArc(true);
+
+  // Punto central (y=61 exacto, 0x0800) y puntos de penalti EXACTOS de 0x3EA4 / 0x3DCD (sy=108 -> y=61, 98 px de línea de gol!)
   ctx.fillStyle = pal.line;
-  ctx.fillRect(Math.round(projX(84, CONFIG.PITCH_H / 2)) - 1, Math.round(CONFIG.PITCH_H / 2) - 1, 2, 2);
-  ctx.fillRect(Math.round(projX(CONFIG.PITCH_W - 84, CONFIG.PITCH_H / 2)) - 1, Math.round(CONFIG.PITCH_H / 2) - 1, 2, 2);
+  ctx.fillRect(Math.round(CONFIG.PITCH_W / 2) - 1, CONFIG.CENTER_Y - 1, 2, 2);
+  ctx.fillRect(108, CONFIG.CENTER_Y, 3, 1);
+  ctx.fillRect(609, CONFIG.CENTER_Y, 3, 1);
 
   // 3. Porterías con perspectiva trapezoidal exacta ancladas a la línea de gol
   drawGoalBack(0, -1, pal);
@@ -4589,17 +5411,17 @@ function draw() {
   drawGoalFront(0, -1, pal);
   drawGoalFront(CONFIG.PITCH_W, 1, pal);
 
-  // 5b. Oclusión 3D 1:1 con MATCH2.PRG (0x3AD5..0x3AF9: boca [GOAL_Y1, GOAL_Y2), altura < 33 = 0x21):
-  //     - Si el balón entra DENTRO de portería (x < 0 o x > PITCH_W, en boca y z < 33 sin cruzar por encima), queda DETRÁS de drawGoalFront (gol claro!).
-  //     - Si pasa POR ENCIMA del larguero (z >= 33 / crossedOverBar), por delante del poste inferior (y >= GOAL_Y2) o delante de la línea, se dibuja ENCIMA de drawGoalFront!
+  // 5b. Oclusión 3D 1:1 con MATCH2.PRG (0x3AD5..0x3AF9: líneas de gol oblicuas 72-y / 648+y, boca [GOAL_Y1, GOAL_Y2), altura < 33):
   const bPos = getInterpolatedBallPos(state.ball);
-  const nearGoal = bPos.bx < 42 || bPos.bx > CONFIG.PITCH_W - 42;
+  const glX = CONFIG.goalLeftX(bPos.by);
+  const grX = CONFIG.goalRightX(bPos.by);
+  const nearGoal = bPos.bx < glX + 42 || bPos.bx > grX - 42;
   const inGoalMouthY = bPos.by >= CONFIG.GOAL_Y1 && bPos.by < CONFIG.GOAL_Y2;
-  const insideLeftGoal = bPos.bx < 0 && inGoalMouthY && !state.ball.crossedOverBar && bPos.bz < 33;
-  const insideRightGoal = bPos.bx > CONFIG.PITCH_W && inGoalMouthY && !state.ball.crossedOverBar && bPos.bz < 33;
+  const insideLeftGoal = bPos.bx < glX && inGoalMouthY && !state.ball.crossedOverBar && bPos.bz < 33;
+  const insideRightGoal = bPos.bx > grX && inGoalMouthY && !state.ball.crossedOverBar && bPos.bz < 33;
   const overBar = bPos.bz >= 33 || state.ball.crossedOverBar;
   const inFrontOfBottomPost = bPos.by >= CONFIG.GOAL_Y2;
-  const frontOfPost = bPos.bx >= 0 && bPos.bx <= CONFIG.PITCH_W && bPos.bz >= 10 &&
+  const frontOfPost = bPos.bx >= glX && bPos.bx <= grX && bPos.bz >= 10 &&
     !state.players.some(p => p.y > bPos.by + 1 && Math.abs(p.x - bPos.bx) < 14 && (p.y - bPos.by) < 34);
   if (nearGoal && !insideLeftGoal && !insideRightGoal && (overBar || inFrontOfBottomPost || frontOfPost)) {
     drawBall(state.ball, pal, true);
@@ -4628,13 +5450,13 @@ function draw() {
 }
 
 function drawGoalBack(gx, side, pal) {
-  // Armazón trasero exacto de Match Day II Amstrad CPC: tirantes negros nítidos enlazados al larguero
+  // Armazón trasero 1:1 con MATCH2.PRG (0x3F18/0x3E41 + 0x287E..0x28B8: profundidad 12 px, techo 7 px, altura larguero 33 px)
   const d = CONFIG.GOAL_DEPTH * side;
-  const h = CONFIG.GOAL_HEIGHT + 2; // Larguero visual en y-34 = barZ (31.5) + centro visual balón (+3)
+  const h = CONFIG.GOAL_HEIGHT; // 33 px: larguero en y-32..y-33, alineado 1:1 con barZ=29..33 y centro visual balón (by-3-bz)!
   const y1 = CONFIG.GOAL_Y1, y2 = CONFIG.GOAL_Y2;
   const fx1 = Math.round(projX(gx, y1)), fx2 = Math.round(projX(gx, y2));
   const bx1 = Math.round(fx1 + d), bx2 = Math.round(fx2 + d);
-  const tx1 = Math.round(fx1 + d * 0.42), tx2 = Math.round(fx2 + d * 0.42);
+  const tx1 = Math.round(fx1 + d * 0.58), tx2 = Math.round(fx2 + d * 0.58);
   const ty1 = y1 - h, ty2 = y2 - h;
 
   // Techo horizontal píxel-perfecto (sin antialiasing ni píxeles grises en la unión con el poste blanco!)
@@ -4669,7 +5491,7 @@ function drawGoalBack(gx, side, pal) {
 }
 
 function drawGoalFront(gx, side, pal) {
-  const h = CONFIG.GOAL_HEIGHT + 2; // Alineado 1:1 con barZ = 31.5 (+3 centro balón)
+  const h = CONFIG.GOAL_HEIGHT; // 33 px exacto (0x21): balón en z=28.5 pasa por debajo, z=33 pasa limpio por encima!
   const y1 = CONFIG.GOAL_Y1, y2 = CONFIG.GOAL_Y2;
   const fx1 = Math.round(projX(gx, y1)), fx2 = Math.round(projX(gx, y2));
 
@@ -4704,14 +5526,17 @@ function drawPlayer(p, pal) {
   const anim = DIR_ANIM[p.dir] || DIR_ANIM[0];
   let spriteIdx, flip = anim.flip;
 
-  const sx = projX(p.x, p.y);
+  const sx = p.x; // 1:1 directo en píxeles CPC (sin estiramiento horizontal ±20% de projX!)
   const lift = Math.round(p.z || 0); // 1:1 exacto con drawBall y MATCH2.PRG (0x3C5F: Y - Z sin achatar!)
   const shScale = Math.max(0.55, 1 - (p.z || 0) * 0.012);
+  // Redondeo en espacio de pantalla relativo a camX/camY: elimina el temblor/blur ±1 px al correr con cámara en movimiento!
+  const camXi = Math.round(state.camX);
+  const camYi = Math.round(state.camY);
 
   // Sombra en el suelo
   ctx.fillStyle = pal.shadow;
   ctx.beginPath();
-  ctx.ellipse(Math.round(sx), Math.round(p.y + 1), (p.diveTimer > 0 ? 11 : 6) * shScale, 3 * shScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(camXi + Math.round(sx - state.camX), camYi + Math.round(p.y + 1 - state.camY), (p.diveTimer > 0 ? 11 : 6) * shScale, 3 * shScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
   const isP1 = isTeamHuman(0) && state.controlled[0] === p;
@@ -4740,8 +5565,8 @@ function drawPlayer(p, pal) {
     const xOff = gkFlip
       ? (RITMAN.GK_XOFF_L[gkFrame] - (31 - RITMAN.GK_SPRITE_MAX_X[gkFrame]))
       : RITMAN.GK_XOFF_R[gkFrame];
-    const drawX = Math.round(sx + xOff);
-    const drawY = Math.round(p.y - 33 - lift);
+    const drawX = camXi + Math.round(sx + xOff - state.camX);
+    const drawY = camYi + Math.round(p.y - 33 - lift - state.camY);
     ctx.drawImage(gkSpr, drawX, drawY);
   } else {
     if (p.throwIn) {
@@ -4762,7 +5587,7 @@ function drawPlayer(p, pal) {
       spriteIdx = anim.idle;
     }
     const spr = getSpriteCanvas(spriteIdx, kit, flip, pal);
-    ctx.drawImage(spr, Math.round(sx - 8), Math.round(p.y - 28 - lift));
+    ctx.drawImage(spr, camXi + Math.round(sx - 8 - state.camX), camYi + Math.round(p.y - 28 - lift - state.camY));
   }
 }
 
@@ -4780,7 +5605,7 @@ function drawPlayerKickometers(pal) {
     const isP2 = isTeamHuman(1) && state.controlled[1] === p;
     if (!isP1 && !isP2) continue;
 
-    const sx = projX(p.x, p.y);
+    const sx = p.x;
     const lift = Math.round(p.z || 0);
     const ox = Math.round(sx - state.camX - 4);
     const by = Math.round(playY + (p.y - 25 - lift) - state.camY);
@@ -4814,7 +5639,7 @@ function drawPlayerKickometers(pal) {
 }
 
 function getInterpolatedBallPos(b) {
-  // Interpolación visual suave 60 fps entre el tick Z80 anterior y el actual (física 100% discreta a 18.50 Hz!)
+  // Interpolación visual suave 60 fps entre el tick Z80 anterior y el actual (física 100% discreta a 16.67 Hz!)
   const alpha = b.owner ? 1 : Math.max(0, Math.min(1, b.tickAccum || 0));
   const bx = (b.prevX !== undefined) ? (b.prevX + (b.x - b.prevX) * alpha) : b.x;
   const by = (b.prevY !== undefined) ? (b.prevY + (b.y - b.prevY) * alpha) : b.y;
@@ -4833,18 +5658,20 @@ function getInterpolatedBallPos(b) {
 
 function drawBall(b, pal, ballOnly = false) {
   const { bx, by, bz } = getInterpolatedBallPos(b);
-  const sx = projX(bx, by);
+  const sx = bx; // 1:1 directo en píxeles CPC (velocidad constante arriba y abajo sin estiramiento projX!)
+  const camXi = Math.round(state.camX);
+  const camYi = Math.round(state.camY);
   if (!ballOnly) {
     const shadowR = Math.max(2, 3.4 - bz * 0.04);
     ctx.fillStyle = pal.shadow;
     ctx.beginPath();
-    ctx.ellipse(Math.round(sx), Math.round(by + 1), shadowR, shadowR * 0.55, 0, 0, Math.PI * 2);
+    ctx.ellipse(camXi + Math.round(sx - state.camX), camYi + Math.round(by + 1 - state.camY), shadowR, shadowR * 0.55, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Balón blanco redondo puro sin reborde negro grueso; altura 1:1 con b.z del Z80 (sin achatar por 0.72!)
-  const cx = Math.round(sx);
-  const cy = Math.round(by - 3 - bz);
+  const cx = camXi + Math.round(sx - state.camX);
+  const cy = camYi + Math.round(by - 3 - bz - state.camY);
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
   ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
@@ -4911,10 +5738,11 @@ function drawHUD(pal) {
   // - 56 px interiores exactos (x=120..175): 16 px a la izq de 0 (2 pasos -1..-2) + 40 px a la der (5 pasos +1..+5)
   // - 4 px de alto centrados en y=4..7 (0x452C: LD B, 0x04; 0x4533: LD DE, 0xE020 -> y=4..7!)
   let kv = state.kickVal || 0;
-  if (state.phase === "play" && (state.mode === "1p" || state.mode === "cup")) {
-    const p1 = state.controlled[0];
-    if (p1 && p1.fireLatch && p1.latchedKickVal !== null && p1.latchedKickVal !== undefined) {
-      kv = p1.latchedKickVal;
+  if (state.phase === "play" && (state.mode === "1p" || state.mode === "cup" || state.mode === "online")) {
+    const localSlot = (state.mode === "online" && typeof NET !== "undefined" && NET.role === "guest") ? 1 : 0;
+    const pl = state.controlled[localSlot];
+    if (pl && pl.fireLatch && pl.latchedKickVal !== null && pl.latchedKickVal !== undefined) {
+      kv = pl.latchedKickVal;
     }
   }
   const zeroX = barX + 1 + 16; // x = 136 exacto
@@ -5005,14 +5833,18 @@ function drawMinimap(pal) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(rx + Math.round(rw / 2), ry + 1, 1, rh - 2);
 
+  const normRadarX = (x, y) => {
+    const gl = CONFIG.goalLeftX(y), gr = CONFIG.goalRightX(y);
+    return Math.max(0, Math.min(1, (x - gl) / Math.max(1, gr - gl)));
+  };
   for (const p of state.players) {
-    const px = rx + 1 + (p.x / CONFIG.PITCH_W) * (rw - 2);
-    const py = ry + 1 + (p.y / CONFIG.PITCH_H) * (rh - 2);
+    const px = rx + 1 + normRadarX(p.x, p.y) * (rw - 2);
+    const py = ry + 1 + Math.max(0, Math.min(1, p.y / CONFIG.PITCH_H)) * (rh - 2);
     ctx.fillStyle = TEAMS[state.teamIdx[p.team]].shirt;
     ctx.fillRect(Math.round(px), Math.round(py), 2, 2);
   }
-  const bx = rx + 1 + (state.ball.x / CONFIG.PITCH_W) * (rw - 2);
-  const by = ry + 1 + (state.ball.y / CONFIG.PITCH_H) * (rh - 2);
+  const bx = rx + 1 + normRadarX(state.ball.x, state.ball.y) * (rw - 2);
+  const by = ry + 1 + Math.max(0, Math.min(1, state.ball.y / CONFIG.PITCH_H)) * (rh - 2);
   ctx.fillStyle = "#ffff00";
   ctx.fillRect(Math.round(bx), Math.round(by), 2, 2);
 }
@@ -5163,6 +5995,7 @@ function updateControlsHelp() {
   controlsHelp.innerHTML =
     `<b>PC (1P):</b> Flechas o <b>${p1Move}</b> mover · <b>${formatKeyCode(k.p1Kick)}</b> Disparo / Salto (quieto = <b>raso</b>, en movimiento = <b>bombeado</b>, en rojo = <b>taconazo</b>, sin balón = <b>salto</b>) · <b>${formatKeyCode(k.pause)}</b> Pausa.<br>` +
     `<b>PC (2P):</b> J1 <b>${p1Move} + ${formatKeyCode(k.p1Kick)}</b> · J2 <b>${p2Move} + ${formatKeyCode(k.p2Kick)}</b>.<br>` +
+    `<b>Online (2P):</b> Ambos jugadores usan sus controles de <b>J1</b> (flechas / ${p1Move} + ${formatKeyCode(k.p1Kick)} o táctil). Las opciones del Servidor mandan en la sala.<br>` +
     `<b>Móvil:</b> Joystick izquierdo + botón único <b>DISPARO / SALTO</b> (cambio de jugador automático al más cercano al balón).`;
 }
 
@@ -5299,12 +6132,104 @@ const selTactic1 = document.getElementById("sel-tactic1");
 const selTactic2 = document.getElementById("sel-tactic2");
 const selCollision = document.getElementById("sel-collision");
 
+// Elementos de UI del modo Online Cliente-Servidor
+const btnOnlineChip = document.getElementById("btn-online-chip");
+const onlineBox = document.getElementById("online-box");
+const onlineRoleTag = document.getElementById("online-role-tag");
+const onlineJoinRow = document.getElementById("online-join-row");
+const onlineRoomRow = document.getElementById("online-room-row");
+const onlineCodeInput = document.getElementById("online-code-input");
+const onlineCodeBadge = document.getElementById("online-code-badge");
+const onlineStatus = document.getElementById("online-status");
+const onlineHostSummary = document.getElementById("online-host-summary");
+const btnOnlineCreate = document.getElementById("btn-online-create");
+const btnOnlineJoin = document.getElementById("btn-online-join");
+const btnOnlineCopy = document.getElementById("btn-online-copy");
+const btnOnlineLink = document.getElementById("btn-online-link");
+const btnOnlineLeave = document.getElementById("btn-online-leave");
+
+const DEFAULT_MENU_PREFS = {
+  team1: "0",
+  team2: "1",
+  mode: "cup",
+  diff: "1",
+  time: "420",
+  speed: "0.62",
+  palette: "cpc",
+  gk: "manual",
+  kickmode: "0",
+  control: "analog",
+  camera: "smooth",
+  tactic1: "0",
+  tactic2: "0",
+  collision: "physical",
+};
+
+const HOST_CONTROLLED_SELECTS = [
+  selTeam1, selTeam2, selDiff, selTime, selSpeed, selGk,
+  selKickmode, selControl, selCamera, selTactic1, selTactic2, selCollision,
+];
+
+let lastOfflineMode = DEFAULT_MENU_PREFS.mode;
+let lastOnlineMsg = "";
+
+function isGuestLocked() {
+  return typeof NET !== "undefined" && NET.isGuestSession();
+}
+
+function setHostOptionsLocked(locked) {
+  for (const el of HOST_CONTROLLED_SELECTS) {
+    if (el) el.disabled = !!locked;
+  }
+  if (btnSpeedTop) btnSpeedTop.disabled = !!locked;
+}
+
+function applySelectsFromState() {
+  if (selTeam1) selTeam1.value = String(state.teamIdx[0]);
+  if (selTeam2) selTeam2.value = String(state.teamIdx[1]);
+  if (selTime) selTime.value = String(state.matchDuration);
+  if (selSpeed) {
+    const matchOpt = Array.from(selSpeed.options).find(o => Math.abs(Number(o.value) - state.speedScale) < 0.005);
+    if (matchOpt) selSpeed.value = matchOpt.value;
+  }
+  if (selControl) selControl.value = state.controlMode;
+  if (selCamera) selCamera.value = state.cameraMode;
+  if (selKickmode) selKickmode.value = String(state.kickometerMode);
+  if (selGk) selGk.value = state.manualGK ? "manual" : "auto";
+  if (selTactic1) selTactic1.value = String(state.teamTactic[0]);
+  if (selTactic2) selTactic2.value = String(state.teamTactic[1]);
+  if (selCollision) selCollision.value = state.collisionMode;
+}
+
+function resetSelectsToDefaults(preserveMode) {
+  const prevMode = selMode ? selMode.value : DEFAULT_MENU_PREFS.mode;
+  if (selTeam1) selTeam1.value = DEFAULT_MENU_PREFS.team1;
+  if (selTeam2) selTeam2.value = DEFAULT_MENU_PREFS.team2;
+  if (selMode && !preserveMode) selMode.value = DEFAULT_MENU_PREFS.mode;
+  if (selDiff) selDiff.value = DEFAULT_MENU_PREFS.diff;
+  if (selTime) selTime.value = DEFAULT_MENU_PREFS.time;
+  if (selSpeed) selSpeed.value = DEFAULT_MENU_PREFS.speed;
+  if (selPalette) selPalette.value = DEFAULT_MENU_PREFS.palette;
+  if (selGk) selGk.value = DEFAULT_MENU_PREFS.gk;
+  if (selKickmode) selKickmode.value = DEFAULT_MENU_PREFS.kickmode;
+  if (selControl) selControl.value = DEFAULT_MENU_PREFS.control;
+  if (selCamera) selCamera.value = DEFAULT_MENU_PREFS.camera;
+  if (selTactic1) selTactic1.value = DEFAULT_MENU_PREFS.tactic1;
+  if (selTactic2) selTactic2.value = DEFAULT_MENU_PREFS.tactic2;
+  if (selCollision) selCollision.value = DEFAULT_MENU_PREFS.collision;
+  if (selMode && preserveMode) selMode.value = prevMode;
+}
+
 function saveMenuPrefs() {
+  // NUNCA sobrescribir las preferencias offline del Cliente mientras recibe opciones del Servidor
+  if (isGuestLocked()) return;
   try {
+    const modeToStore = (selMode && selMode.value !== "online") ? selMode.value : lastOfflineMode;
+    if (selMode && selMode.value !== "online") lastOfflineMode = selMode.value;
     const prefs = {
       team1: selTeam1.value,
       team2: selTeam2.value,
-      mode: selMode.value,
+      mode: modeToStore,
       diff: selDiff.value,
       time: selTime.value,
       speed: selSpeed.value,
@@ -5323,13 +6248,29 @@ function saveMenuPrefs() {
   } catch (_) {}
 }
 
-function loadMenuPrefs() {
+function savePalettePrefOnly(paletteKey) {
+  try {
+    const raw = localStorage.getItem(MENU_PREFS_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && typeof saved === "object") {
+      saved.palette = paletteKey;
+      localStorage.setItem(MENU_PREFS_STORAGE_KEY, JSON.stringify(saved));
+    }
+  } catch (_) {}
+}
+
+function loadMenuPrefs(preserveMode = false) {
+  const prevMode = selMode ? selMode.value : DEFAULT_MENU_PREFS.mode;
   try {
     const saved = JSON.parse(localStorage.getItem(MENU_PREFS_STORAGE_KEY) || "null");
     if (!saved || typeof saved !== "object") return;
     if (saved.team1 !== undefined && selTeam1.querySelector(`option[value="${saved.team1}"]`)) selTeam1.value = saved.team1;
     if (saved.team2 !== undefined && selTeam2.querySelector(`option[value="${saved.team2}"]`)) selTeam2.value = saved.team2;
-    if (saved.mode !== undefined && selMode.querySelector(`option[value="${saved.mode}"]`)) selMode.value = saved.mode;
+    if (saved.mode !== undefined && saved.mode !== "online" && selMode.querySelector(`option[value="${saved.mode}"]`)) {
+      lastOfflineMode = saved.mode;
+      if (!preserveMode) selMode.value = saved.mode;
+    }
     if (saved.diff !== undefined && selDiff.querySelector(`option[value="${saved.diff}"]`)) selDiff.value = saved.diff;
     // Migración única del reloj antiguo (180 s = 2 s/min) a la duración clásica real de Amstrad CPC (420 s = 4.67 s/min)
     const savedTime = (!saved.timeVersion && (saved.time === "180" || saved.time === "120")) ? "420" : saved.time;
@@ -5351,6 +6292,16 @@ function loadMenuPrefs() {
     if (selTactic2 && saved.tactic2 !== undefined && selTactic2.querySelector(`option[value="${saved.tactic2}"]`)) selTactic2.value = saved.tactic2;
     if (selCollision && saved.collision !== undefined && selCollision.querySelector(`option[value="${saved.collision}"]`)) selCollision.value = saved.collision;
   } catch (_) {}
+  if (preserveMode && selMode) selMode.value = prevMode;
+}
+
+// Restaura intactas todas las preferencias offline grabadas del Cliente al desconectarse o volver a offline
+function restoreOfflinePrefsAfterOnline(keepCurrentMode = true) {
+  setHostOptionsLocked(false);
+  resetSelectsToDefaults(keepCurrentMode);
+  loadMenuPrefs(keepCurrentMode);
+  syncFromMenu(false);
+  updateOnlineUI();
 }
 
 function updateSpeedButton() {
@@ -5360,7 +6311,244 @@ function updateSpeedButton() {
   btnSpeedTop.classList.toggle("active", pct !== 100);
 }
 
-function syncFromMenu() {
+function renderHostConfigSummary(cfg) {
+  if (!onlineHostSummary) return;
+  if (!cfg || !isGuestLocked()) {
+    onlineHostSummary.style.display = "none";
+    onlineHostSummary.innerHTML = "";
+    return;
+  }
+  const t0 = TEAMS[cfg.t0 | 0] ? TEAMS[cfg.t0 | 0].name : "Eq.1";
+  const t1 = TEAMS[cfg.t1 | 0] ? TEAMS[cfg.t1 | 0].name : "Eq.2";
+  const pct = Math.round(((Number(cfg.spd) || 0.62) / 0.62) * 100);
+  const mins = Math.round((Number(cfg.dur) || 420) / 60);
+  const ctlLabel = cfg.ctl === "cpc" ? "CPC 8-dir" : "360°";
+  const gkLabel = cfg.mgk ? "Manual" : "Auto";
+  const kmLabels = ["Completo", "Sin tacón", "Solo II-III", "Fijo II", "Fijo III"];
+  const kmLabel = kmLabels[cfg.km | 0] || "Completo";
+  const camLabel = cfg.cam === "cpc" ? "CPC fija" : "Fluida";
+  const colLabel = cfg.col === "cpc" ? "CPC rígido" : "Impulsos";
+  onlineHostSummary.style.display = "block";
+  onlineHostSummary.innerHTML =
+    `<b>REGLAS DEL SERVIDOR ACTIVAS:</b> ${t0} vs ${t1} · <b>Vel ${pct}%</b> · <b>Mov ${ctlLabel}</b> · ${mins} min · Portero ${gkLabel} · Kick ${kmLabel} · Cám ${camLabel} · Choques ${colLabel}` +
+    `<span class="online-host-note">✓ Tus preferencias offline siguen guardadas y se restaurarán automáticamente al salir de la sala.</span>`;
+}
+
+function updateOnlineUI(statusMsg) {
+  const isOnlineMode = selMode && selMode.value === "online";
+  const hasNet = typeof NET !== "undefined";
+  const role = hasNet ? NET.role : null;
+  const status = hasNet ? NET.status : "idle";
+  const connected = hasNet && NET.isActive();
+
+  if (statusMsg !== undefined && statusMsg !== "") lastOnlineMsg = statusMsg;
+  else if (status === "idle") lastOnlineMsg = "";
+
+  if (onlineBox) onlineBox.style.display = (isOnlineMode || role !== null) ? "block" : "none";
+
+  const inRoom = role !== null && status !== "idle";
+  if (onlineJoinRow) onlineJoinRow.style.display = inRoom ? "none" : "flex";
+  if (onlineRoomRow) onlineRoomRow.style.display = inRoom ? "flex" : "none";
+
+  if (onlineRoleTag) {
+    if (role === "host") onlineRoleTag.textContent = connected ? "SERVIDOR (J1) · LISTO" : "SERVIDOR (J1)";
+    else if (role === "guest") onlineRoleTag.textContent = connected ? "CLIENTE (J2) · CONECTADO" : "CLIENTE (J2)";
+    else onlineRoleTag.textContent = "SIN CONECTAR";
+  }
+
+  if (onlineCodeBadge && hasNet) {
+    onlineCodeBadge.textContent = NET.roomCode ? `SALA ${NET.roomCode}` : "SALA ----";
+  }
+  if (btnOnlineLink && hasNet) {
+    btnOnlineLink.style.display = NET.getShareUrl() ? "inline-block" : "none";
+  }
+
+  if (onlineStatus) {
+    let text = lastOnlineMsg;
+    if (!text) {
+      text = "Crea una sala como Servidor (J1) o introduce el código de 4 dígitos como Cliente (J2).";
+    }
+    if (connected && hasNet && NET.pingMs !== null) {
+      text += ` · Ping: ${NET.pingMs} ms`;
+    }
+    onlineStatus.textContent = text;
+    onlineStatus.className = "online-status" + (
+      status === "connected" ? " ok" :
+      status === "error" ? " err" :
+      (status === "waiting" || status === "connecting" || status === "loading") ? " warn" : ""
+    );
+  }
+
+  // Bloqueo de opciones del Cliente y resumen de reglas del Servidor
+  const locked = isGuestLocked();
+  setHostOptionsLocked(locked);
+  if (locked && hasNet && NET.hostConfig) {
+    applySelectsFromState();
+    renderHostConfigSummary(NET.hostConfig);
+  } else {
+    renderHostConfigSummary(null);
+  }
+
+  // Chip en barra superior durante sesión online
+  if (btnOnlineChip) {
+    if (role !== null && hasNet && NET.roomCode) {
+      const roleShort = role === "host" ? "J1" : "J2";
+      const pingTxt = (connected && NET.pingMs !== null) ? ` · ${NET.pingMs}ms` : "";
+      btnOnlineChip.style.display = "inline-block";
+      btnOnlineChip.textContent = `🌐 ${NET.roomCode} (${roleShort})${pingTxt}`;
+      btnOnlineChip.classList.toggle("connected", connected);
+    } else {
+      btnOnlineChip.style.display = "none";
+      btnOnlineChip.classList.remove("connected");
+    }
+  }
+
+  // Estado del botón EMPEZAR según modo y rol online
+  if (btnStart) {
+    if (isOnlineMode) {
+      if (role === "host" && connected) {
+        btnStart.disabled = false;
+        btnStart.textContent = "▶ EMPEZAR PARTIDO ONLINE";
+      } else if (role === "host") {
+        btnStart.disabled = true;
+        btnStart.textContent = "ESPERANDO AL RIVAL...";
+      } else if (role === "guest") {
+        btnStart.disabled = true;
+        btnStart.textContent = "ESPERANDO AL SERVIDOR...";
+      } else {
+        btnStart.disabled = true;
+        btnStart.textContent = "CREA O ÚNETE A UNA SALA";
+      }
+    } else {
+      btnStart.disabled = false;
+      btnStart.textContent = "▶ EMPEZAR";
+    }
+  }
+}
+
+function copyTextToClipboard(text, successMsg) {
+  if (!text) return;
+  const onCopied = () => {
+    if (onlineStatus) {
+      onlineStatus.textContent = successMsg;
+      onlineStatus.className = "online-status ok";
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(onCopied).catch(() => fallbackCopy(text, onCopied));
+  } else {
+    fallbackCopy(text, onCopied);
+  }
+}
+function fallbackCopy(text, cb) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    if (cb) cb();
+  } catch (_) {}
+}
+
+function applyOnlineFullscreen() {
+  if (topbarEl && btnOptsToggle) {
+    topbarEl.classList.remove("open");
+    btnOptsToggle.classList.remove("active");
+  }
+  if (window.innerWidth > window.innerHeight && window.innerHeight <= 560 && !document.fullscreenElement) {
+    const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+    if (req) req.call(document.documentElement).catch(() => {});
+  }
+}
+
+if (typeof NET !== "undefined") {
+  NET.onStatusChange = (status, msg) => {
+    updateOnlineUI(msg);
+  };
+  NET.onHostConfigChange = (cfg) => {
+    applySelectsFromState();
+    renderHostConfigSummary(cfg);
+    updateOnlineUI();
+  };
+}
+
+if (btnOnlineCreate) {
+  btnOnlineCreate.addEventListener("click", () => {
+    AUDIO.init(); AUDIO.menuClick();
+    if (selMode && selMode.value !== "online") selMode.value = "online";
+    syncFromMenu(false);
+    NET.createRoom();
+    updateOnlineUI();
+  });
+}
+if (btnOnlineJoin) {
+  btnOnlineJoin.addEventListener("click", () => {
+    AUDIO.init(); AUDIO.menuClick();
+    if (selMode && selMode.value !== "online") selMode.value = "online";
+    state.mode = "online";
+    NET.joinRoom(onlineCodeInput ? onlineCodeInput.value : "");
+    updateOnlineUI();
+  });
+}
+if (onlineCodeInput) {
+  onlineCodeInput.addEventListener("input", () => {
+    onlineCodeInput.value = onlineCodeInput.value.replace(/\D/g, "").slice(0, 4);
+  });
+  onlineCodeInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (btnOnlineJoin) btnOnlineJoin.click();
+    }
+  });
+}
+if (btnOnlineCopy) {
+  btnOnlineCopy.addEventListener("click", () => {
+    AUDIO.init(); AUDIO.menuClick();
+    if (NET.roomCode) copyTextToClipboard(NET.roomCode, `✓ Código ${NET.roomCode} copiado al portapapeles.`);
+  });
+}
+if (btnOnlineLink) {
+  btnOnlineLink.addEventListener("click", () => {
+    AUDIO.init(); AUDIO.menuClick();
+    const url = NET.getShareUrl();
+    if (url) copyTextToClipboard(url, `✓ Enlace de invitación (sala ${NET.roomCode}) copiado.`);
+  });
+}
+if (btnOnlineLeave) {
+  btnOnlineLeave.addEventListener("click", () => {
+    AUDIO.init(); AUDIO.menuClick();
+    const wasGuest = isGuestLocked();
+    NET.disconnect(false, true);
+    if (state.mode === "online" && state.phase !== "menu") {
+      state.phase = "menu";
+      state.paused = true;
+    }
+    updateOnlineUI(wasGuest
+      ? "Has salido de la sala. Tus opciones offline han sido restauradas."
+      : "Has cerrado la sala online.");
+  });
+}
+if (btnOnlineChip) {
+  btnOnlineChip.addEventListener("click", () => {
+    AUDIO.init(); AUDIO.menuClick();
+    if (typeof NET === "undefined" || !NET.isGuestActive()) state.paused = true;
+    showOverlay();
+  });
+}
+
+function syncFromMenu(save = true) {
+  // Si estamos conectados como Cliente, sólo permitimos cambiar la paleta visual local
+  if (isGuestLocked()) {
+    setPalette(selPalette.value);
+    if (save) savePalettePrefOnly(selPalette.value);
+    updateSpeedButton();
+    return;
+  }
   state.teamIdx[0] = Number(selTeam1.value);
   state.teamIdx[1] = Number(selTeam2.value);
   if (state.teamIdx[0] === state.teamIdx[1]) {
@@ -5368,6 +6556,7 @@ function syncFromMenu() {
     selTeam2.value = String(state.teamIdx[1]);
   }
   state.mode = selMode.value;
+  if (state.mode !== "online") lastOfflineMode = state.mode;
   state.difficulty = Number(selDiff.value);
   state.matchDuration = Number(selTime.value);
   state.speedScale = Number(selSpeed.value);
@@ -5381,11 +6570,32 @@ function syncFromMenu() {
   state.collisionMode = selCollision ? selCollision.value : "physical";
   setPalette(selPalette.value);
   updateSpeedButton();
-  saveMenuPrefs();
+  if (save) saveMenuPrefs();
+  if (typeof NET !== "undefined" && NET.isHostActive()) {
+    NET.sendConfig();
+  }
 }
 
-[selTeam1, selTeam2, selMode, selDiff, selTime, selSpeed, selPalette, selGk, selKickmode, selControl, selCamera, selTactic1, selTactic2, selCollision].forEach(el => {
-  if (el) el.addEventListener("change", () => syncFromMenu());
+if (selMode) {
+  selMode.addEventListener("change", () => {
+    const targetMode = selMode.value;
+    if (targetMode !== "online" && typeof NET !== "undefined" && (NET.role !== null || NET.guestOptionsActive)) {
+      // Al salir de Online hacia un modo offline, desconectar y restaurar las opciones offline del Cliente
+      NET.disconnect(false, true);
+      selMode.value = targetMode;
+      syncFromMenu(true);
+    } else if (targetMode === "online") {
+      state.mode = "online";
+      if (!isGuestLocked()) syncFromMenu(false);
+    } else {
+      syncFromMenu(true);
+    }
+    updateOnlineUI();
+  });
+}
+
+[selTeam1, selTeam2, selDiff, selTime, selSpeed, selPalette, selGk, selKickmode, selControl, selCamera, selTactic1, selTactic2, selCollision].forEach(el => {
+  if (el) el.addEventListener("change", () => syncFromMenu(true));
 });
 
 function setPalette(key) {
@@ -5399,21 +6609,13 @@ function showOverlay() {
   keysPanel.style.display = "none";
   cupPanel.style.display = "none";
   menuPanel.style.display = "block";
-  // Sincroniza los selectores con el estado actual guardado al reabrir el menú!
-  if (selTime) selTime.value = String(state.matchDuration);
-  if (selSpeed) {
-    const matchOpt = Array.from(selSpeed.options).find(o => Math.abs(Number(o.value) - state.speedScale) < 0.005);
-    if (matchOpt) selSpeed.value = matchOpt.value;
-  }
-  if (selControl) selControl.value = state.controlMode;
-  if (selCamera) selCamera.value = state.cameraMode;
-  if (selKickmode) selKickmode.value = String(state.kickometerMode);
-  if (selGk) selGk.value = state.manualGK ? "manual" : "auto";
-  if (selTactic1) selTactic1.value = String(state.teamTactic[0]);
-  if (selTactic2) selTactic2.value = String(state.teamTactic[1]);
-  if (selCollision) selCollision.value = state.collisionMode;
+  // Sincroniza los selectores con el estado actual guardado (o las reglas del Servidor si somos Cliente)
+  applySelectsFromState();
   overlay.classList.remove("hidden");
-  btnResume.style.display = (state.phase !== "menu" && state.phase !== "fulltime") ? "inline-block" : "none";
+  const canResume = state.phase !== "menu" && state.phase !== "fulltime" &&
+    !(state.mode === "online" && typeof NET !== "undefined" && !NET.isActive());
+  btnResume.style.display = canResume ? "inline-block" : "none";
+  updateOnlineUI();
   AUDIO.syncMusicState(true);
 }
 function hideOverlay() {
@@ -5421,13 +6623,24 @@ function hideOverlay() {
   AUDIO.syncMusicState(false);
 }
 function togglePause() {
+  if (typeof NET !== "undefined" && NET.isGuestActive()) return;
   state.paused = !state.paused;
   btnPause.classList.toggle("active", state.paused);
 }
 
 btnStart.addEventListener("click", () => {
   AUDIO.init(); AUDIO.menuClick();
-  syncFromMenu();
+  if (selMode && selMode.value === "online") {
+    if (typeof NET !== "undefined" && NET.isHostActive()) {
+      syncFromMenu(true);
+      TOURNAMENT.active = false;
+      startNewMatch();
+    } else {
+      updateOnlineUI();
+    }
+    return;
+  }
+  syncFromMenu(true);
   if (state.mode === "cup") {
     TOURNAMENT.start(state.teamIdx[0]);
     showTournamentBracket();
@@ -5436,20 +6649,39 @@ btnStart.addEventListener("click", () => {
     startNewMatch();
   }
 });
-btnResume.addEventListener("click", () => { AUDIO.init(); AUDIO.menuClick(); syncFromMenu(); state.paused = false; btnPause.classList.remove("active"); hideOverlay(); });
-btnMenu.addEventListener("click", () => { AUDIO.init(); AUDIO.menuClick(); state.paused = true; showOverlay(); });
-btnPause.addEventListener("click", () => { AUDIO.init(); if (state.phase !== "menu") togglePause(); });
+btnResume.addEventListener("click", () => {
+  AUDIO.init(); AUDIO.menuClick();
+  if (typeof NET !== "undefined" && NET.isGuestActive()) {
+    hideOverlay();
+    return;
+  }
+  syncFromMenu(true);
+  state.paused = false;
+  btnPause.classList.remove("active");
+  hideOverlay();
+});
+btnMenu.addEventListener("click", () => {
+  AUDIO.init(); AUDIO.menuClick();
+  if (typeof NET === "undefined" || !NET.isGuestActive()) state.paused = true;
+  showOverlay();
+});
+btnPause.addEventListener("click", () => {
+  AUDIO.init();
+  if (state.phase !== "menu") togglePause();
+});
 
 btnPalette.addEventListener("click", () => {
   AUDIO.init(); AUDIO.menuClick();
   const order = ["cpc", "next", "zx"];
   const next = order[(order.indexOf(state.paletteKey) + 1) % order.length];
   setPalette(next);
-  saveMenuPrefs();
+  if (isGuestLocked()) savePalettePrefOnly(next);
+  else saveMenuPrefs();
 });
 
 if (btnSpeedTop && selSpeed) {
   btnSpeedTop.addEventListener("click", () => {
+    if (isGuestLocked()) return;
     AUDIO.init(); AUDIO.menuClick();
     const opts = Array.from(selSpeed.options).map(o => o.value);
     const curIdx = Math.max(0, opts.findIndex(v => Math.abs(Number(v) - state.speedScale) < 0.005));
@@ -5458,6 +6690,9 @@ if (btnSpeedTop && selSpeed) {
     state.speedScale = Number(nextVal);
     updateSpeedButton();
     saveMenuPrefs();
+    if (typeof NET !== "undefined" && NET.isHostActive()) {
+      NET.sendConfig();
+    }
   });
 }
 
@@ -5611,21 +6846,28 @@ document.addEventListener("fullscreenchange", () => {
   setTimeout(resizeCanvas, 80);
 });
 btnStart.addEventListener("click", () => {
-  if (topbarEl && btnOptsToggle) {
-    topbarEl.classList.remove("open");
-    btnOptsToggle.classList.remove("active");
-  }
-  if (window.innerWidth > window.innerHeight && window.innerHeight <= 560 && !document.fullscreenElement) {
-    const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
-    if (req) req.call(document.documentElement).catch(() => {});
-  }
+  if (selMode && selMode.value === "online" && (typeof NET === "undefined" || !NET.isHostActive())) return;
+  applyOnlineFullscreen();
 });
 
 /* ============================================================================
- * 12. ARRANQUE DEL MOTOR
+ * 13. ARRANQUE DEL MOTOR Y DETECCIÓN DE ENLACE ?sala=XXXX
  * ============================================================================ */
 loadMenuPrefs();
-syncFromMenu();
+syncFromMenu(false);
+try {
+  const urlSala = new URLSearchParams(window.location.search).get("sala");
+  if (urlSala && /^\d{4}$/.test(urlSala) && selMode) {
+    selMode.value = "online";
+    state.mode = "online";
+    if (onlineCodeInput) onlineCodeInput.value = urlSala;
+    updateOnlineUI(`Invitación a la sala ${urlSala} lista. Pulsa UNIRSE para conectar como Cliente (J2).`);
+  } else {
+    updateOnlineUI();
+  }
+} catch (_) {
+  updateOnlineUI();
+}
 state.ball = createBall();
 state.players = createPlayers();
 resetPositionsForKickoff(0);
@@ -5636,7 +6878,12 @@ let lastTime = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  update(dt);
+  if (typeof NET !== "undefined" && NET.role === "guest" && state.mode === "online") {
+    NET.tickGuest(dt);
+  } else {
+    update(dt);
+    if (typeof NET !== "undefined") NET.tickHost(dt);
+  }
   draw();
   requestAnimationFrame(loop);
 }
