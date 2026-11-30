@@ -2,7 +2,11 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Match Day II" />
 <title>Match Day II — HTML5 Edition (Amstrad CPC / Spectrum Next)</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
@@ -201,7 +205,10 @@
   @media (orientation: landscape) and (max-height: 560px) {
     #app { position: relative; width: 100vw; height: 100dvh; }
     #topbar {
-      position: fixed; top: 3px; right: 4px; left: auto;
+      position: fixed;
+      top: max(3px, env(safe-area-inset-top));
+      right: max(4px, env(safe-area-inset-right));
+      left: auto;
       z-index: 15; padding: 2px 3px; gap: 3px;
       flex-direction: column; align-items: flex-end;
       background: rgba(0, 0, 0, 0.58); border: 1px solid rgba(255, 255, 255, 0.45);
@@ -225,7 +232,7 @@
     #touch-layer.visible {
       position: fixed; inset: 0; height: auto;
       background: transparent; border: none;
-      padding: 10px 16px;
+      padding: 10px max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
       align-items: flex-end; justify-content: space-between;
       pointer-events: none; z-index: 12;
     }
@@ -256,6 +263,65 @@
     .panel h1 { font-size: 16px; }
     .controls-help { display: none; }
   }
+
+  /* MODO PANTALLA MAXIMIZADA (fallback real para iPhone / iOS Safari donde Fullscreen API no existe) */
+  body.maximized #app {
+    position: fixed; inset: 0; width: 100vw; height: 100dvh;
+  }
+  body.maximized #topbar {
+    position: fixed;
+    top: max(4px, env(safe-area-inset-top));
+    right: max(4px, env(safe-area-inset-right));
+    left: auto;
+    z-index: 18; padding: 2px 3px; gap: 3px;
+    flex-direction: column; align-items: flex-end;
+    background: rgba(0, 0, 0, 0.62); border: 1px solid rgba(255, 255, 255, 0.5);
+    border-bottom-width: 1px;
+  }
+  body.maximized #topbar .brand { display: none; }
+  body.maximized #topbar .top-actions { flex-direction: column; align-items: flex-end; gap: 3px; }
+  body.maximized #topbar .top-main { order: 1; gap: 3px; flex-wrap: nowrap; }
+  body.maximized #topbar .top-extra {
+    order: 2; display: none; flex-direction: column; align-items: stretch;
+    gap: 3px; margin-top: 2px; padding-top: 3px;
+    border-top: 1px solid rgba(255, 255, 255, 0.35);
+  }
+  body.maximized #topbar.open .top-extra { display: flex; }
+  body.maximized #btn-opts-toggle { display: inline-block; }
+  body.maximized #topbar .btn { font-size: 9px; padding: 3px 6px; border-width: 1px; opacity: 0.9; }
+  body.maximized #stage-wrap {
+    position: fixed; inset: 0; width: 100vw; height: 100dvh; padding: 0;
+  }
+  body.maximized canvas#game { box-shadow: none; }
+  body.maximized #touch-layer.visible {
+    position: fixed; inset: 0; height: auto;
+    background: transparent; border: none;
+    padding: 12px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    align-items: flex-end; justify-content: space-between;
+    pointer-events: none; z-index: 12;
+  }
+  body.maximized #touch-layer .joy-base {
+    pointer-events: auto;
+    width: 110px; height: 110px;
+    background: radial-gradient(circle, rgba(30,30,30,0.45) 0%, rgba(0,0,0,0.30) 75%);
+    border: 2px solid rgba(255,255,255,0.62);
+    opacity: 0.7;
+  }
+  body.maximized #touch-layer .joy-knob {
+    width: 42px; height: 42px; margin-left: -21px; margin-top: -21px;
+    background: rgba(180, 20, 20, 0.8);
+  }
+  body.maximized #touch-layer .touch-buttons { pointer-events: none; }
+  body.maximized #touch-layer .tbtn {
+    pointer-events: auto;
+    opacity: 0.7;
+    border-color: rgba(255,255,255,0.68);
+  }
+  body.maximized #touch-layer .tbtn.kick {
+    width: 86px; height: 86px;
+    background: rgba(164, 0, 0, 0.65);
+  }
+  body.maximized #touch-layer .tbtn.pressed { opacity: 0.94; background: rgba(255, 0, 0, 0.85); }
 </style>
 <script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
 <body>
@@ -1300,8 +1366,57 @@ const AUDIO = (() => {
     // Murmullo dinámico continuo de grada (Canal A ruido CPC)
     crowdBedNode: null,
     crowdBedGain: null,
+    iosUnlocked: false,
+    iosSilentEl: null,
+
+    // En iPhone / iOS Safari, WebAudio queda silenciado si el interruptor lateral está en silencio
+    // o si no se dispara un BufferSource + <audio> en un gesto válido (touchend/click).
+    unlockIosAudio() {
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+          navigator.audioSession.type = "playback";
+        }
+      } catch (_) {}
+
+      if (this.ctx) {
+        try {
+          const b = this.ctx.createBuffer(1, 1, 22050);
+          const s = this.ctx.createBufferSource();
+          s.buffer = b;
+          s.connect(this.ctx.destination);
+          s.start(0);
+        } catch (_) {}
+      }
+
+      if (!this.iosUnlocked) {
+        try {
+          // WAV PCM silencioso estándar (20 ms, 8 kHz, 8-bit PCM) para activar AVAudioSession Playback en iOS
+          if (!this.iosSilentEl && typeof Audio !== "undefined") {
+            const a = new Audio("data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YaAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA");
+            a.setAttribute("playsinline", "");
+            a.playsInline = true;
+            a.volume = 0.01;
+            this.iosSilentEl = a;
+          }
+          if (this.iosSilentEl) {
+            const p = this.iosSilentEl.play();
+            if (p && typeof p.then === "function") {
+              p.then(() => { this.iosUnlocked = true; }).catch(() => {});
+            } else {
+              this.iosUnlocked = true;
+            }
+          }
+        } catch (_) {}
+      }
+    },
 
     init() {
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+          navigator.audioSession.type = "playback";
+        }
+      } catch (_) {}
+
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
@@ -1326,7 +1441,10 @@ const AUDIO = (() => {
         cpcSpeaker.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
       }
-      if (this.ctx && this.ctx.state === "suspended") {
+
+      this.unlockIosAudio();
+
+      if (this.ctx && this.ctx.state !== "running") {
         this.ctx.resume().then(() => {
           if (this.wantMusic && !this.musicPlaying) this.startMusic();
         }).catch(() => {});
@@ -1368,6 +1486,9 @@ const AUDIO = (() => {
     // Reproduce una secuencia RLE exacta de registros R0..R10 del AY-3-8912 a 50 Hz
     playCpcTrack(name, opts = {}) {
       if (!this.enabled || !this.ctx) return;
+      if (this.ctx.state !== "running") {
+        try { this.ctx.resume().catch(() => {}); } catch (_) {}
+      }
       const frames = TRACKS[name];
       if (!frames || !frames.length) return;
       const dest = opts.isMusic ? this.musicGain : this.sfxGain;
@@ -1476,7 +1597,7 @@ const AUDIO = (() => {
       if (!this.enabled || this.musicMode === "off") return;
       if (!this.ctx) this.init();
       if (!this.ctx) return;
-      if (this.ctx.state === "suspended") {
+      if (this.ctx.state !== "running") {
         this.ctx.resume().then(() => {
           if (this.wantMusic && !this.musicPlaying) this.startMusic();
         }).catch(() => {});
@@ -1636,7 +1757,10 @@ const AUDIO = (() => {
  * 12. MULTIJUGADOR ONLINE CLIENTE-SERVIDOR POR CÓDIGO (WebRTC vía PeerJS)
  *     - 100% OFFLINE mientras no se pulse Crear Sala / Unirse (cero conexiones).
  *     - Arquitectura Servidor-Autoritativa (Host = Jugador 1, Cliente = Jugador 2):
- *         * El Servidor ejecuta el motor exacto y envía snapshots a ~30 Hz + SFX.
+ *         * El Servidor ejecuta el motor exacto y envía snapshots a 20 Hz + SFX
+ *           con control de congestión (bufferedAmount) optimizado para iPhone/móvil.
+ *         * Watchdog de latencia + reconexión automática transparente si iOS/4G
+ *           suspende brevemente el canal WebRTC (evita congelamientos en el Cliente).
  *         * Todas las opciones del Servidor (velocidad, 360°/8-dir, portero,
  *           Kickometer, duración, cámara, tácticas, choques, equipos) se aplican
  *           automáticamente en el Cliente durante la partida online.
@@ -1707,20 +1831,71 @@ const NET = (() => {
     // Cola de SFX generados por el Servidor para replicar en el Cliente
     sfxQueue: [],
 
-    // Temporizadores internos de red
+    // Temporizadores internos de red y watchdog anti-congelación (iPhone/móvil)
     snapAcc: 0,
     inputAcc: 0,
+    idleInputAcc: 0,
     lastSentInput: { dx: 0, dy: 0, kick: false },
     pingTimer: null,
+    watchdogTimer: null,
+    lastPacketAt: 0,
+    reconnectAttempts: 0,
+    reconnecting: false,
+    wakeLock: null,
 
     // Targets de interpolación suave en el Cliente
     interpBall: null,
     interpPlayers: null,
     interpCam: null,
 
-    // Callback de UI (registrado en ui.js)
+    // Callbacks de UI (registrados en ui.js)
     onStatusChange: null,
     onHostConfigChange: null,
+
+    getDataChannel(c = this.conn) {
+      return c ? (c.dataChannel || c._dc || null) : null;
+    },
+
+    getIceState(c = this.conn) {
+      const pc = c && c.peerConnection;
+      return pc ? (pc.iceConnectionState || pc.connectionState || "") : "";
+    },
+
+    canSend(maxBuffered = 8192) {
+      if (!this.conn || !this.conn.open) return false;
+      const dc = this.getDataChannel();
+      if (dc) {
+        if (dc.readyState && dc.readyState !== "open") return false;
+        if (typeof dc.bufferedAmount === "number" && dc.bufferedAmount > maxBuffered) return false;
+      }
+      return true;
+    },
+
+    safeSend(payload, maxBuffered = 16384) {
+      if (!this.canSend(maxBuffered)) return false;
+      try {
+        this.conn.send(payload);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+
+    async requestWakeLock() {
+      try {
+        if (navigator.wakeLock && navigator.wakeLock.request && !this.wakeLock) {
+          this.wakeLock = await navigator.wakeLock.request("screen");
+          this.wakeLock.addEventListener("release", () => { this.wakeLock = null; });
+        }
+      } catch (_) {}
+    },
+
+    releaseWakeLock() {
+      if (this.wakeLock) {
+        try { this.wakeLock.release(); } catch (_) {}
+        this.wakeLock = null;
+      }
+    },
 
     isActive() {
       return this.role !== null && this.status === "connected" && this.conn && this.conn.open;
@@ -1742,7 +1917,7 @@ const NET = (() => {
 
     queueSfx(name, arg) {
       if (!this.isHostActive()) return;
-      if (this.sfxQueue.length < 16) {
+      if (this.sfxQueue.length < 10) {
         this.sfxQueue.push(arg !== undefined ? [name, arg] : [name]);
       }
     },
@@ -1800,38 +1975,46 @@ const NET = (() => {
 
     sendConfig() {
       if (!this.isHostActive()) return;
-      try {
-        this.conn.send({ t: "cfg", ...this.buildConfigPayload() });
-      } catch (_) {}
+      this.safeSend({ t: "cfg", ...this.buildConfigPayload() }, 32768);
     },
 
-    sendMatchStart() {
+    sendMatchStart(isResume = false) {
       if (!this.isHostActive()) return;
-      try {
-        this.conn.send({ t: "start", ...this.buildConfigPayload() });
-      } catch (_) {}
+      const payload = { t: "start", ...this.buildConfigPayload() };
+      if (isResume) payload.rs = 1;
+      this.safeSend(payload, 32768);
+      this.requestWakeLock();
     },
 
     sendReturnToMenu() {
       if (!this.isHostActive()) return;
-      try {
-        this.conn.send({ t: "menu" });
-      } catch (_) {}
+      this.safeSend({ t: "menu" }, 32768);
     },
 
-    disconnect(silent = false, restoreOffline = true) {
-      const wasGuest = this.role === "guest" || this.guestOptionsActive;
+    clearTimers() {
       if (this.pingTimer) {
         clearInterval(this.pingTimer);
         this.pingTimer = null;
       }
+      if (this.watchdogTimer) {
+        clearInterval(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+    },
+
+    disconnect(silent = false, restoreOffline = true) {
+      const wasGuest = this.role === "guest" || this.guestOptionsActive;
+      this.clearTimers();
+      this.releaseWakeLock();
       if (this.conn) {
-        try { this.conn.close(); } catch (_) {}
+        const oldConn = this.conn;
         this.conn = null;
+        try { oldConn.close(); } catch (_) {}
       }
       if (this.peer) {
-        try { this.peer.destroy(); } catch (_) {}
+        const oldPeer = this.peer;
         this.peer = null;
+        try { oldPeer.destroy(); } catch (_) {}
       }
       this.role = null;
       this.roomCode = "";
@@ -1843,6 +2026,9 @@ const NET = (() => {
       this.interpBall = null;
       this.interpPlayers = null;
       this.interpCam = null;
+      this.lastPacketAt = 0;
+      this.reconnectAttempts = 0;
+      this.reconnecting = false;
       if (wasGuest && restoreOffline && typeof restoreOfflinePrefsAfterOnline === "function") {
         restoreOfflinePrefsAfterOnline();
       }
@@ -1876,11 +2062,27 @@ const NET = (() => {
           this.setStatus("waiting", `Sala ${code} lista. Comparte el código y espera al rival...`);
         });
 
+        peer.on("disconnected", () => {
+          if (this.peer !== peer || peer.destroyed) return;
+          // Reconecta el socket de señalización sin cortar la partida WebRTC P2P
+          try { peer.reconnect(); } catch (_) {}
+        });
+
         peer.on("connection", (conn) => {
           if (this.peer !== peer) return;
           if (this.conn && this.conn.open) {
-            try { conn.close(); } catch (_) {}
-            return;
+            const ice = this.getIceState(this.conn);
+            const stale = (this.lastPacketAt > 0 && (Date.now() - this.lastPacketAt) > 3000) ||
+              ice === "disconnected" || ice === "failed" || ice === "closed";
+            if (!stale) {
+              try { conn.close(); } catch (_) {}
+              return;
+            }
+            // Reemplazar conexión colgada de un Cliente móvil que reconecta
+            const oldConn = this.conn;
+            this.conn = null;
+            this.clearTimers();
+            try { oldConn.close(); } catch (_) {}
           }
           this.setupConnection(conn);
         });
@@ -1891,6 +2093,10 @@ const NET = (() => {
             try { peer.destroy(); } catch (_) {}
             this.peer = null;
             tryOpen(attemptsLeft - 1);
+            return;
+          }
+          if (this.isHostActive() && err && (err.type === "network" || err.type === "server-error")) {
+            // El canal WebRTC directo sigue vivo aunque falle el servidor de señalización
             return;
           }
           this.setStatus("error", "Error de red: " + (err.message || err.type || "desconocido"));
@@ -1909,6 +2115,8 @@ const NET = (() => {
       this.disconnect(true, true);
       this.role = "guest";
       this.roomCode = code;
+      this.reconnectAttempts = 0;
+      this.reconnecting = false;
       this.setStatus("loading", "Cargando módulo online P2P...");
       try {
         await loadPeerJS();
@@ -1917,85 +2125,229 @@ const NET = (() => {
         this.setStatus("error", err.message);
         return;
       }
+      this.connectGuestPeer(false);
+    },
 
-      this.setStatus("connecting", `Conectando a la sala ${code}...`);
+    connectGuestPeer(isReconnect) {
+      if (this.role !== "guest" || !this.roomCode) return;
+      const code = this.roomCode;
+      this.clearTimers();
+      if (this.conn) {
+        const oldConn = this.conn;
+        this.conn = null;
+        try { oldConn.close(); } catch (_) {}
+      }
+      if (this.peer) {
+        const oldPeer = this.peer;
+        this.peer = null;
+        try { oldPeer.destroy(); } catch (_) {}
+      }
+
+      if (!isReconnect) {
+        this.setStatus("connecting", `Conectando a la sala ${code}...`);
+      } else {
+        this.setStatus("connecting", `Reconectando sala ${code} (${this.reconnectAttempts}/4)...`);
+      }
+
       const peer = new window.Peer({ config: ICE_CONFIG });
       this.peer = peer;
 
       peer.on("open", () => {
         if (this.peer !== peer) return;
-        const conn = peer.connect(ROOM_PREFIX + code, { reliable: false, serialization: "json" });
+        // reliable: true evita bloqueos de SCTP (usrsctp) en iOS Safari / redes móviles
+        const conn = peer.connect(ROOM_PREFIX + code, { reliable: true, serialization: "json" });
         this.setupConnection(conn);
       });
 
       peer.on("error", (err) => {
         if (this.peer !== peer) return;
+        if (isReconnect && this.reconnectAttempts < 4) {
+          this.scheduleGuestReconnect();
+          return;
+        }
         let msg = "No se pudo conectar con la sala " + code + ".";
         if (err && err.type === "peer-unavailable") msg = `La sala ${code} no existe o ya se cerró.`;
         else if (err && err.message) msg = "Error de red: " + err.message;
+        const hadGuestOpts = this.guestOptionsActive;
         this.role = null;
+        this.guestOptionsActive = false;
+        this.hostConfig = null;
+        this.reconnecting = false;
+        if (hadGuestOpts && typeof restoreOfflinePrefsAfterOnline === "function") {
+          restoreOfflinePrefsAfterOnline();
+        }
         this.setStatus("error", msg);
       });
     },
 
+    scheduleGuestReconnect() {
+      if (this.role !== "guest" || !this.roomCode || this.reconnecting) return;
+      if (this.reconnectAttempts >= 4) {
+        this.handleGuestFinalDisconnect();
+        return;
+      }
+      this.reconnecting = true;
+      this.reconnectAttempts++;
+      if (state.mode === "online" && state.phase !== "menu") {
+        state.banner = "RECONECTANDO...";
+        state.bannerSub = `INTENTO ${this.reconnectAttempts} DE 4`;
+      }
+      setTimeout(() => {
+        if (this.role !== "guest" || !this.roomCode) return;
+        this.reconnecting = false;
+        this.connectGuestPeer(true);
+      }, 900);
+    },
+
+    handleGuestFinalDisconnect() {
+      const wasGuest = this.role === "guest" || this.guestOptionsActive;
+      this.clearTimers();
+      this.releaseWakeLock();
+      if (this.conn) {
+        const oldConn = this.conn;
+        this.conn = null;
+        try { oldConn.close(); } catch (_) {}
+      }
+      if (this.peer) {
+        const oldPeer = this.peer;
+        this.peer = null;
+        try { oldPeer.destroy(); } catch (_) {}
+      }
+      if (state.mode === "online" && state.phase !== "menu") {
+        state.paused = true;
+        state.banner = "CONEXION PERDIDA";
+        state.bannerSub = "PULSA MENU PARA VOLVER A CONECTAR";
+      }
+      if (wasGuest) {
+        this.role = null;
+        this.guestOptionsActive = false;
+        this.hostConfig = null;
+        this.reconnecting = false;
+        if (typeof restoreOfflinePrefsAfterOnline === "function") restoreOfflinePrefsAfterOnline();
+      }
+      this.setStatus("error", "Se perdió la conexión con el servidor.");
+    },
+
+    onVisibilityResume() {
+      if (this.role === "guest" && this.roomCode) {
+        this.requestWakeLock();
+        const age = this.lastPacketAt ? (Date.now() - this.lastPacketAt) : 0;
+        if (!this.conn || !this.conn.open || age > 3200) {
+          this.scheduleGuestReconnect();
+        } else {
+          this.safeSend({ t: "ping", ts: Date.now() }, 8192);
+        }
+      } else if (this.role === "host") {
+        this.requestWakeLock();
+        if (this.peer && this.peer.disconnected && !this.peer.destroyed) {
+          try { this.peer.reconnect(); } catch (_) {}
+        }
+      }
+    },
+
     setupConnection(conn) {
       this.conn = conn;
-      conn.on("open", () => {
+      this.clearTimers();
+
+      const onOpen = () => {
         if (this.conn !== conn) return;
+        this.lastPacketAt = Date.now();
+        this.reconnectAttempts = 0;
+        this.reconnecting = false;
         this.remoteInput = { dx: 0, dy: 0, kick: false };
+        this.lastSentInput = { dx: 0, dy: 0, kick: false };
         this.setStatus("connected", this.role === "host"
           ? "¡Rival conectado! Elige opciones y pulsa EMPEZAR."
           : "¡Conectado! Esperando a que el servidor inicie el partido...");
 
+        // Vigilar estado ICE real (en iOS Safari a veces iceConnectionState cae sin disparar conn.close)
+        const pc = conn.peerConnection;
+        if (pc) {
+          const checkIce = () => {
+            if (this.conn !== conn) return;
+            const st = pc.iceConnectionState || pc.connectionState;
+            if (st === "failed" || st === "closed") {
+              if (this.role === "guest") this.scheduleGuestReconnect();
+            }
+          };
+          pc.addEventListener("iceconnectionstatechange", checkIce);
+          pc.addEventListener("connectionstatechange", checkIce);
+        }
+
         if (this.role === "host") {
           this.sendConfig();
+          // Si ya había partido en marcha (el Cliente móvil reconectó), reanudar sin reiniciar marcador
+          if (state.mode === "online" && state.phase !== "menu") {
+            this.sendMatchStart(true);
+            this.safeSend(this.buildSnapshot(), 32768);
+          }
           this.pingTimer = setInterval(() => {
             if (this.isHostActive()) {
-              try { this.conn.send({ t: "ping", ts: performance.now() }); } catch (_) {}
+              this.safeSend({ t: "ping", ts: Date.now() }, 8192);
             }
-          }, 2000);
+          }, 1800);
+        } else if (this.role === "guest") {
+          this.requestWakeLock();
+          // Heartbeat + Watchdog en el Cliente: si pasan >4.2 s sin ningún paquete del Host, reconecta automáticamente
+          this.watchdogTimer = setInterval(() => {
+            if (this.role !== "guest" || this.conn !== conn) return;
+            const age = Date.now() - this.lastPacketAt;
+            if (age > 1800 && age <= 4200) {
+              this.safeSend({ t: "ping", ts: Date.now() }, 8192);
+            } else if (age > 4200 && !this.reconnecting) {
+              this.scheduleGuestReconnect();
+            }
+          }, 1000);
         }
-      });
+      };
+
+      conn.on("open", onOpen);
 
       conn.on("data", (msg) => {
         if (this.conn !== conn || !msg || typeof msg !== "object") return;
+        this.lastPacketAt = Date.now();
         this.handleMessage(msg);
       });
 
       conn.on("close", () => {
         if (this.conn !== conn) return;
-        const wasGuest = this.role === "guest" || this.guestOptionsActive;
         this.conn = null;
-        if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+        this.clearTimers();
+        if (this.role === "guest" && this.roomCode && state.mode === "online" && state.phase !== "menu" && this.reconnectAttempts < 2) {
+          // Intentar reconexión rápida antes de dar por perdido el partido en móvil
+          this.scheduleGuestReconnect();
+          return;
+        }
+        if (this.role === "guest") {
+          this.handleGuestFinalDisconnect();
+          return;
+        }
         if (state.mode === "online" && state.phase !== "menu") {
           state.paused = true;
-          state.banner = "CONEXION PERDIDA";
-          state.bannerSub = "EL RIVAL SE HA DESCONECTADO";
+          state.banner = "RIVAL DESCONECTADO";
+          state.bannerSub = "ESPERANDO RECONEXION O PULSA MENU";
         }
-        if (wasGuest) {
-          this.role = null;
-          this.guestOptionsActive = false;
-          this.hostConfig = null;
-          if (typeof restoreOfflinePrefsAfterOnline === "function") restoreOfflinePrefsAfterOnline();
-        }
-        this.setStatus("error", "El rival se ha desconectado.");
+        this.setStatus("waiting", `El rival se desconectó. La sala ${this.roomCode} sigue abierta para reconectar.`);
       });
 
       conn.on("error", (err) => {
         if (this.conn !== conn) return;
-        this.setStatus("error", "Error de conexión P2P: " + (err.message || err.type || ""));
+        if (this.role === "guest") {
+          this.scheduleGuestReconnect();
+        } else {
+          this.setStatus("error", "Error de conexión P2P: " + (err.message || err.type || ""));
+        }
       });
     },
 
     handleMessage(msg) {
       if (msg.t === "ping") {
-        if (this.conn && this.conn.open) {
-          try { this.conn.send({ t: "pong", ts: msg.ts }); } catch (_) {}
-        }
+        this.safeSend({ t: "pong", ts: msg.ts }, 16384);
         return;
       }
       if (msg.t === "pong") {
-        this.pingMs = Math.max(1, Math.round(performance.now() - msg.ts));
+        const rtt = Date.now() - Number(msg.ts || 0);
+        if (rtt >= 0 && rtt < 10000) this.pingMs = Math.max(1, Math.round(rtt));
         if (this.onStatusChange) this.onStatusChange(this.status, "");
         return;
       }
@@ -2013,18 +2365,26 @@ const NET = (() => {
           TOURNAMENT.active = false;
           state.mode = "online";
           this.applyHostConfig(msg);
-          state.score = [0, 0];
-          state.half = 1;
-          state.clock = 0;
-          state.extraTime = false;
+          if (!msg.rs) {
+            state.score = [0, 0];
+            state.half = 1;
+            state.clock = 0;
+            state.extraTime = false;
+            state.players = createPlayers();
+            state.ball = createBall();
+          } else {
+            if (!state.players || !state.players.length) state.players = createPlayers();
+            if (!state.ball) state.ball = createBall();
+          }
           state.paused = false;
-          state.players = createPlayers();
-          state.ball = createBall();
+          state.banner = "";
+          state.bannerSub = "";
           this.interpBall = null;
           this.interpPlayers = null;
           this.interpCam = null;
           AUDIO.init();
           hideOverlay();
+          this.requestWakeLock();
           if (typeof applyOnlineFullscreen === "function") applyOnlineFullscreen();
         } else if (msg.t === "menu") {
           state.paused = true;
@@ -2039,7 +2399,6 @@ const NET = (() => {
     buildSnapshot() {
       const b = state.ball;
       const r1 = (v) => Math.round(v * 10) / 10;
-      const r2 = (v) => Math.round(v * 100) / 100;
       const playersArr = new Array(state.players.length);
       for (let i = 0; i < state.players.length; i++) {
         const p = state.players[i];
@@ -2052,11 +2411,12 @@ const NET = (() => {
         if (p.fireLatch) flags |= 32;
         const gkCode = GK_STATE_TO_CODE[p.gkState] || 0;
         const latchedKv = (p.latchedKickVal !== null && p.latchedKickVal !== undefined) ? (p.latchedKickVal | 0) : 99;
+        // Enteros para jugadores (~40% menos bytes por paquete, ideal para móvil/iPhone)
         playersArr[i] = [
-          r1(p.x), r1(p.y), r1(p.z || 0),
-          r1(p.vx), r1(p.vy),
+          Math.round(p.x), Math.round(p.y), Math.round(p.z || 0),
+          Math.round(p.vx), Math.round(p.vy),
           p.dir | 0,
-          r2(p.animTime || 0),
+          r1(p.animTime || 0),
           flags,
           latchedKv,
           gkCode,
@@ -2074,14 +2434,14 @@ const NET = (() => {
         rt: state.restartType,
         kv: state.kickVal | 0,
         km: state.kickometerMode | 0,
-        cx: r1(state.camX),
-        cy: r1(state.camY),
+        cx: Math.round(state.camX),
+        cy: Math.round(state.camY),
         c0: state.controlled[0] ? state.controlled[0].id : -1,
         c1: state.controlled[1] ? state.controlled[1].id : -1,
         tk: state.throwInTaker ? state.throwInTaker.id : -1,
         b: [
           r1(b.x), r1(b.y), r1(b.z),
-          r1(b.vx), r1(b.vy), r1(b.vz),
+          Math.round(b.vx), Math.round(b.vy), Math.round(b.vz),
           r1(b.rot),
           b.crossedOverBar ? 1 : 0,
           b.owner ? b.owner.id : -1,
@@ -2112,7 +2472,9 @@ const NET = (() => {
       if (s.kv !== undefined) state.kickVal = s.kv | 0;
       if (s.km !== undefined) state.kickometerMode = s.km | 0;
       if (s.bn !== undefined) state.banner = s.bn;
+      else if (s.ph === "play") state.banner = "";
       if (s.bs !== undefined) state.bannerSub = s.bs;
+      else if (s.ph === "play") state.bannerSub = "";
 
       if (!state.ball) state.ball = createBall();
       if (!state.players || state.players.length !== s.p.length) state.players = createPlayers();
@@ -2180,31 +2542,43 @@ const NET = (() => {
     },
 
     // Llamado cada frame en el Servidor tras update(dt)
+    // 20 Hz + backpressure (bufferedAmount <= 6 KB): evita saturar WebRTC SCTP en iPhone
     tickHost(dt) {
       if (!this.isHostActive() || state.mode !== "online" || state.phase === "menu") return;
+      if (!Number.isFinite(dt) || dt <= 0) return;
       this.snapAcc += dt;
-      if (this.snapAcc >= 1 / 30) {
+      if (this.snapAcc >= 1 / 20) {
         this.snapAcc = 0;
-        try { this.conn.send(this.buildSnapshot()); } catch (_) {}
+        if (this.canSend(6144)) {
+          this.safeSend(this.buildSnapshot(), 6144);
+        }
       }
     },
 
     // Llamado cada frame en el Cliente en lugar de update(dt)
     tickGuest(dt) {
-      // 1. Enviar controles del Cliente (J2) al Servidor
+      if (!Number.isFinite(dt) || dt <= 0) return;
+
+      // 1. Enviar controles del Cliente (J2) al Servidor con limitador anti-flood táctil (máx. 20 Hz)
       if (this.isGuestActive()) {
         const inp = getLocalOnlineInput();
-        const rdx = Math.round(inp.dx * 100) / 100;
-        const rdy = Math.round(inp.dy * 100) / 100;
+        const rdx = Math.round(inp.dx * 20) / 20;
+        const rdy = Math.round(inp.dy * 20) / 20;
         const kickChanged = inp.kick !== this.lastSentInput.kick;
-        const dirChanged = Math.abs(rdx - this.lastSentInput.dx) > 0.04 || Math.abs(rdy - this.lastSentInput.dy) > 0.04;
+        const dirChanged = Math.abs(rdx - this.lastSentInput.dx) >= 0.05 || Math.abs(rdy - this.lastSentInput.dy) >= 0.05;
         this.inputAcc += dt;
-        if (kickChanged || dirChanged || this.inputAcc >= 1 / 25) {
+        this.idleInputAcc += dt;
+        const shouldSend =
+          (kickChanged && this.inputAcc >= 0.015) ||
+          (dirChanged && this.inputAcc >= 1 / 20) ||
+          this.idleInputAcc >= 0.25;
+        if (shouldSend && this.canSend(4096)) {
           this.inputAcc = 0;
+          this.idleInputAcc = 0;
           this.lastSentInput.dx = rdx;
           this.lastSentInput.dy = rdy;
           this.lastSentInput.kick = inp.kick;
-          try { this.conn.send({ t: "i", dx: rdx, dy: rdy, k: inp.kick ? 1 : 0 }); } catch (_) {}
+          this.safeSend({ t: "i", dx: rdx, dy: rdy, k: inp.kick ? 1 : 0 }, 4096);
         }
       }
 
@@ -2213,9 +2587,9 @@ const NET = (() => {
         return;
       }
 
-      // 2. Interpolación suave a 60 FPS entre snapshots de 30 Hz
+      // 2. Interpolación suave a 60 FPS entre snapshots de 20 Hz
       state.crowdTick += dt;
-      const k = Math.min(1, dt * 22);
+      const k = Math.min(1, dt * 18);
       if (this.interpBall && state.ball) {
         state.ball.x += (this.interpBall.x - state.ball.x) * k;
         state.ball.y += (this.interpBall.y - state.ball.y) * k;
@@ -2234,8 +2608,8 @@ const NET = (() => {
         }
       }
       if (this.interpCam) {
-        state.camX += (this.interpCam.x - state.camX) * Math.min(1, dt * 16);
-        state.camY += (this.interpCam.y - state.camY) * Math.min(1, dt * 16);
+        state.camX += (this.interpCam.x - state.camX) * Math.min(1, dt * 15);
+        state.camY += (this.interpCam.y - state.camY) * Math.min(1, dt * 15);
       }
 
       // 3. Murmullo dinámico del estadio con líneas de gol oblicuas 1:1
@@ -6460,9 +6834,19 @@ function applyOnlineFullscreen() {
     topbarEl.classList.remove("open");
     btnOptsToggle.classList.remove("active");
   }
-  if (window.innerWidth > window.innerHeight && window.innerHeight <= 560 && !document.fullscreenElement) {
+  const isMobileLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 560;
+  if (isMobileLandscape && !document.fullscreenElement && !document.webkitFullscreenElement) {
     const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
-    if (req) req.call(document.documentElement).catch(() => {});
+    if (req) {
+      try {
+        const p = req.call(document.documentElement);
+        if (p && typeof p.catch === "function") p.catch(() => setPseudoFullscreen(true));
+      } catch (_) {
+        setPseudoFullscreen(true);
+      }
+    } else {
+      setPseudoFullscreen(true);
+    }
   }
 }
 
@@ -6720,20 +7104,17 @@ btnMusic.addEventListener("click", () => {
   AUDIO.syncMusicState(!overlay.classList.contains("hidden") || state.phase === "menu" || state.phase === "fulltime");
 });
 
-// Desbloquear WebAudio y arrancar la música del menú en el primer gesto del usuario (sin crear AudioContext antes del gesto!)
+// Desbloquear WebAudio y arrancar la música del menú en gestos válidos (incluyendo touchend en iPhone/iOS Safari!)
 AUDIO.wantMusic = true;
 function ensureAudioUnlocked() {
   const isOverlayOrMenu = !overlay.classList.contains("hidden") || state.phase === "menu" || state.phase === "fulltime";
-  AUDIO.init();
-  AUDIO.syncMusicState(isOverlayOrMenu);
-  if (AUDIO.ctx && AUDIO.ctx.state === "running" && (!isOverlayOrMenu || AUDIO.musicPlaying)) {
-    window.removeEventListener("click", ensureAudioUnlocked, true);
-    window.removeEventListener("touchstart", ensureAudioUnlocked, true);
-    window.removeEventListener("pointerdown", ensureAudioUnlocked, true);
-    window.removeEventListener("keydown", ensureAudioUnlocked, true);
+  if (!AUDIO.ctx || AUDIO.ctx.state !== "running" || !AUDIO.iosUnlocked || (isOverlayOrMenu && AUDIO.enabled && AUDIO.musicMode !== "off" && !AUDIO.musicPlaying)) {
+    AUDIO.init();
+    AUDIO.syncMusicState(isOverlayOrMenu);
   }
 }
 window.addEventListener("click", ensureAudioUnlocked, true);
+window.addEventListener("touchend", ensureAudioUnlocked, true);
 window.addEventListener("touchstart", ensureAudioUnlocked, true);
 window.addEventListener("pointerdown", ensureAudioUnlocked, true);
 window.addEventListener("keydown", ensureAudioUnlocked, true);
@@ -6797,10 +7178,14 @@ tbtnKick.addEventListener("pointerleave", endKick);
 // Escalado limpio manteniendo SIEMPRE proporción exacta 16:10 (320x200, nunca achatado!)
 const stageWrap = document.getElementById("stage-wrap");
 function resizeCanvas() {
-  const isMobileLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 560;
-  const pad = isMobileLandscape ? 0 : 8;
-  const rw = stageWrap.clientWidth - pad;
-  const rh = stageWrap.clientHeight - pad;
+  const vv = window.visualViewport;
+  const vw = vv ? vv.width : window.innerWidth;
+  const vh = vv ? vv.height : window.innerHeight;
+  const isMaximized = document.body && document.body.classList && document.body.classList.contains("maximized");
+  const isMobileLandscape = vw > vh && vh <= 560;
+  const pad = (isMobileLandscape || isMaximized) ? 0 : 8;
+  const rw = (isMaximized ? vw : (stageWrap.clientWidth || vw)) - pad;
+  const rh = (isMaximized ? vh : (stageWrap.clientHeight || vh)) - pad;
   const aspect = CONFIG.VIEW_W / CONFIG.VIEW_H;
   let w = rw, h = rw / aspect;
   if (h > rh) { h = rh; w = rh * aspect; }
@@ -6809,8 +7194,11 @@ function resizeCanvas() {
 }
 window.addEventListener("resize", resizeCanvas);
 window.addEventListener("orientationchange", () => setTimeout(resizeCanvas, 150));
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", resizeCanvas);
+}
 
-// Botón Pantalla Completa (⛶) + menú compacto de opciones (⚙) en apaisado
+// Botón Pantalla Completa (⛶) + menú compacto de opciones (⚙) en apaisado y modo maximizado iPhone
 const topbarEl = document.getElementById("topbar");
 const btnOptsToggle = document.getElementById("btn-opts-toggle");
 if (btnOptsToggle && topbarEl) {
@@ -6828,23 +7216,98 @@ if (btnOptsToggle && topbarEl) {
   });
 }
 const btnFullscreen = document.getElementById("btn-fullscreen");
+function updateFullscreenButton() {
+  if (!btnFullscreen) return;
+  const isNative = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const isMax = !!(document.body && document.body.classList && document.body.classList.contains("maximized"));
+  const active = isNative || isMax;
+  btnFullscreen.classList.toggle("active", active);
+  btnFullscreen.textContent = active ? "✕" : "⛶";
+  btnFullscreen.title = active ? "Salir de pantalla maximizada" : "Maximizar pantalla";
+}
+function setPseudoFullscreen(active) {
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle("maximized", !!active);
+  }
+  if (topbarEl && btnOptsToggle && active) {
+    topbarEl.classList.remove("open");
+    btnOptsToggle.classList.remove("active");
+  }
+  updateFullscreenButton();
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "md2-maximize", active: !!active }, "*");
+    }
+  } catch (_) {}
+  if (active) {
+    try { window.scrollTo(0, 1); } catch (_) {}
+  }
+  setTimeout(resizeCanvas, 60);
+}
 function toggleFullscreen() {
   const el = document.documentElement;
-  if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (req) req.call(el).catch(() => {});
-  } else {
+  const isNative = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const isMax = !!(document.body && document.body.classList && document.body.classList.contains("maximized"));
+
+  if (isNative) {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
-    if (exit) exit.call(document).catch(() => {});
+    if (exit) {
+      try {
+        const p = exit.call(document);
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch (_) {}
+    }
+    setPseudoFullscreen(false);
+    return;
+  }
+  if (isMax) {
+    setPseudoFullscreen(false);
+    return;
+  }
+
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req) {
+    try {
+      const p = req.call(el);
+      if (p && typeof p.catch === "function") {
+        p.catch(() => setPseudoFullscreen(true));
+      }
+    } catch (_) {
+      setPseudoFullscreen(true);
+    }
+  } else {
+    // iPhone / iOS Safari no soporta Fullscreen API: activar modo maximizado real
+    setPseudoFullscreen(true);
   }
 }
 if (btnFullscreen) {
   btnFullscreen.addEventListener("click", () => { AUDIO.init(); toggleFullscreen(); });
 }
-document.addEventListener("fullscreenchange", () => {
-  if (btnFullscreen) btnFullscreen.classList.toggle("active", !!document.fullscreenElement);
+const onNativeFsChange = () => {
+  updateFullscreenButton();
   setTimeout(resizeCanvas, 80);
+};
+document.addEventListener("fullscreenchange", onNativeFsChange);
+document.addEventListener("webkitfullscreenchange", onNativeFsChange);
+
+// Recuperación automática en iPhone/móvil al volver de notificaciones o segundo plano
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    lastTime = performance.now();
+    AUDIO.init();
+    if (typeof NET !== "undefined" && typeof NET.onVisibilityResume === "function") {
+      NET.onVisibilityResume();
+    }
+    setTimeout(resizeCanvas, 80);
+  }
 });
+window.addEventListener("pageshow", () => {
+  lastTime = performance.now();
+  if (typeof NET !== "undefined" && typeof NET.onVisibilityResume === "function") {
+    NET.onVisibilityResume();
+  }
+});
+
 btnStart.addEventListener("click", () => {
   if (selMode && selMode.value === "online" && (typeof NET === "undefined" || !NET.isHostActive())) return;
   applyOnlineFullscreen();
