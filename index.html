@@ -2711,8 +2711,12 @@ function getLocalOnlineInput() {
     } else {
       dx = 0; dy = 0;
     }
-  } else if (rawMag > 1) {
-    dx /= rawMag; dy /= rawMag;
+  } else if (rawMag >= 0.22) {
+    // Normalización Chebyshev (cuadrada 1:1 con 0x2210): conserva dirección continua 360° SIN penalizar -29.3% las diagonales!
+    const cheb = Math.max(Math.abs(dx), Math.abs(dy)) || 1;
+    dx /= cheb; dy /= cheb;
+  } else {
+    dx = 0; dy = 0;
   }
   return { dx, dy, kick };
 }
@@ -2773,8 +2777,15 @@ function getHumanInput(playerSlot) {
       dy = 0;
     }
   } else {
-    // Modo Gradual / Táctil (360°): mantiene la amplitud y dirección continua del stick virtual
-    if (rawMag > 1) { dx /= rawMag; dy /= rawMag; }
+    // Modo Gradual / Táctil (360°): dirección continua 360° con norma Chebyshev (1:1 MATCH2.PRG 0x2210 en diagonales!)
+    if (rawMag >= 0.22) {
+      const cheb = Math.max(Math.abs(dx), Math.abs(dy)) || 1;
+      dx /= cheb;
+      dy /= cheb;
+    } else {
+      dx = 0;
+      dy = 0;
+    }
   }
 
   const kickEdge = kick && !prevKickPressed[playerSlot];
@@ -2852,8 +2863,12 @@ const state = {
 
   ball: null,
   ballGoalPred: null,   // Predicción exacta en línea de gol (0x36D7, 0x36D8, 0x36D0) para IA del portero
+  prevBallTickX: null,  // 0x36D1/0x36D4: posición del balón del tick Z80 anterior (Easy/Normal en 0x2BE3)
+  prevBallTickY: null,
+  prevBallTickAccum: 0,
   players: [],
   controlled: [null, null], // jugador activo para P1 y P2
+  cpuChaser: [null, null],  // único perseguidor activo de la CPU con histéresis (0x0680..0x06AA)
 };
 
 // Formaciones base 7-a-side (x normalizada 0..1 atacando hacia la derecha, y 0..1)
@@ -2920,7 +2935,7 @@ function createPlayers() {
         chaserHoldTimer: 0,     // Histéresis IX+13 (0x1D29): evita que un perseguidor se dé la vuelta bruscamente
         aiKeepTicks: 0,         // Contador IX+14 bits 0..2 (0x29AE/0x29CE/0x334C): mantiene paso sin bloquearse (NO salto!)
         aiAvoidFlipCount: 7,    // Contador IX+14 nibble alto (0x3329..0x3337): alterna lado de rodeo ±45° en 0x330B
-        aiAvoidSign: 1,         // Bit 3 de IX+14 (0x333A): +1 horario / -1 antihorario al esquivar obstáculo
+        aiAvoidSign: -1,        // Bit 3 de IX+14 (0x333F INC A en tabla CPC antihoraria = -1 en tabla JS horaria!)
         aiStalemateTicks: 24,   // Contador 0x29D4 (0x18 = 24 ticks): desbloqueo si choca frontalmente en 0x29D5
         blockedByCollision: false, // Bit 3 de IX+12 (0x2472): bloqueado por otro jugador en el tick actual
         aiPassCooldown: 0,      // Evita ping-pong de pases cortos en la IA (MATCH2.PRG 0x2AE3..0x3124)
@@ -2948,6 +2963,10 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
   state.kickoffPending = true;
   state.kickoffTeam = kickoffTeam;
   state.kickoffCelebrateTeam = celebratingTeam;
+  state.setPieceInputGuard = 0.16;
+  state.kickoffCpuTimer = 0.18;
+  getHumanInput(0);
+  getHumanInput(1);
 
   state.players.forEach(p => {
     const dir = getAttackDir(p.team);
@@ -2973,7 +2992,7 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
     p.animTime = 0;
     p.charge = 0; p.chargeDir = 1; p.charging = false;
     p.fireLatch = false; p.latchedKickVal = null; p.justCaughtVolley = false; p.volleyWindow = 0;
-    p.chaserHoldTimer = 0; p.aiKeepTicks = 0; p.aiAvoidFlipCount = 7; p.aiAvoidSign = 1; p.aiStalemateTicks = 24; p.blockedByCollision = false; p.aiPassCooldown = 0;
+    p.chaserHoldTimer = 0; p.aiKeepTicks = 0; p.aiAvoidFlipCount = 7; p.aiAvoidSign = -1; p.aiStalemateTicks = 24; p.blockedByCollision = false; p.aiPassCooldown = 0;
     p.kickTimer = 0; p.lungeTimer = 0; p.ballTouchCooldown = 0; p.backheelFlash = 0;
   });
 
@@ -2981,6 +3000,7 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
   // Slot 5 (idx 6, 0x6B/0x5B) es el delantero centro junto al punto central en MATCH2.PRG!
   state.controlled[0] = state.players.find(p => p.team === 0 && (p.id % 7) === 6);
   state.controlled[1] = state.players.find(p => p.team === 1 && (p.id % 7) === 6);
+  state.cpuChaser = [null, null];
   state.camX = cx - CONFIG.VIEW_W / 2;
 }
 
@@ -3314,7 +3334,9 @@ function findBestPlayerForBall(team, cur = null) {
   const pred = state.ballPred || { p1: { x: b.x, y: b.y, ticks: 0 }, p2: { x: b.x, y: b.y, ticks: 0 } };
   const p1 = pred.p1, p2 = pred.p2;
   const maxD2 = p1.ticks * 0.5 + 16; // 0x06E0: SRL A; ADD A, 0x10!
-  const stickyBonus = (cur && cur.role !== "GK" && (cur.ballTouchCooldown || 0) <= 0) ? 1.5 : 0;
+  const stickyBonus = (cur && cur.role !== "GK" && (cur.ballTouchCooldown || 0) <= 0)
+    ? (isTeamHuman(team) ? 1.5 : 10.0)
+    : 0;
 
   // Prioridad inmediata si un jugador está prácticamente encima del balón actual (evita que ignore un balón al lado!)
   if (b.z < 24) {
@@ -3685,11 +3707,11 @@ function steerAI21(p, tx, ty, deadX, deadY, spd, dt, animRate, longestAxisFirst 
   }
   let mx = 0, my = 0;
   if (longestAxisFirst) {
-    // 0x3378..0x3395 (C=1): corre recto en el eje dominante 2:1 hasta quedar alineado en diagonal (desmarque limpio estilo Ritman!)
+    // 0x3378..0x3395 (C=1): corre recto en el eje dominante 2:1 hasta quedar alineado en diagonal (0x338C: CP L exacto!)
     const adx2 = adx * 0.5;
-    if (adx2 > ady + 4 && adx > deadX) {
+    if (adx2 > ady + 1.0 && adx > deadX) {
       mx = dx > 0 ? 1 : -1;
-    } else if (ady > adx2 + 4 && ady > deadY) {
+    } else if (ady > adx2 + 1.0 && ady > deadY) {
       my = dy > 0 ? 1 : -1;
     } else {
       mx = adx > deadX ? (dx > 0 ? 1 : -1) : 0;
@@ -3717,6 +3739,7 @@ function steerAI21(p, tx, ty, deadX, deadY, spd, dt, animRate, longestAxisFirst 
   } else if (nd !== p.dir) {
     p.aiDirHold = 0.06;
   }
+  // 1:1 MATCH2.PRG 0x2210: tanto humano (analog Chebyshev y cpc) como IA mueven con DIR8_RAW sin recorte 0.707x!
   p.vx = mx * spd;
   p.vy = my * spd;
   p.dir = useDir;
@@ -3725,20 +3748,30 @@ function steerAI21(p, tx, ty, deadX, deadY, spd, dt, animRate, longestAxisFirst 
 }
 
 // Rutina 100% LITERAL 0x330B..0x335C de MATCH2.PRG (esquiva de obstáculos al chocar con otro jugador):
-// - Llamada en CADA tick por los 5 jugadores en formación (0x3270) y por el perseguidor rival en Amateur (0x2AB7)!
-// - Si BIT 3,(IX+12) está activo (blockedByCollision), gira ±45° durante 5 ticks de jugador (~0.43 s) para rodear
-//   en lugar de empujar o chocar frontalmente contra el rival o un compañero!
+// - Llamada en CADA tick de jugador (5/8 * TICK_HZ) por los 5 en formación (0x3270) y el perseguidor en Amateur (0x2AB7)!
+// - Si BIT 3,(IX+12) está activo (blockedByCollision), gira ±45° al ritmo de 1 tick de jugador (~96 ms en CPC, NO a 60 Hz!)
+//   y mantiene esa dirección libre durante 5 ticks de jugador (~0.48 s) para rodear limpiamente sin empujar ni atascarse!
 function applyObstacleAvoidance330B(p, spd, dt, animRate, checkBlocked, capTicks = 0) {
   const playerTickRate = (5 / 8) * RITMAN.TICK_HZ;
+  const playerTickSec = 1 / playerTickRate;
+  if (p.aiAvoidStepTimer > 0) p.aiAvoidStepTimer = Math.max(0, p.aiAvoidStepTimer - dt);
+
   if (checkBlocked && p.blockedByCollision) {
+    if ((p.aiAvoidStepTimer || 0) > 0) {
+      // Espera el resto del tick Z80 actual antes de probar la siguiente dirección ±45° (exacto 0x1D03 + 0x330B!)
+      p.vx = 0;
+      p.vy = 0;
+      return true;
+    }
     p.blockedByCollision = false;
     p.aiAvoidFlipCount = (p.aiAvoidFlipCount === undefined ? 7 : p.aiAvoidFlipCount) - 1;
     if (p.aiAvoidFlipCount < 0) {
-      p.aiAvoidSign = -(p.aiAvoidSign || 1);
-      p.aiAvoidFlipCount = p.aiAvoidSign > 0 ? 7 : 8; // 0x332D..0x3337 literal
+      p.aiAvoidSign = -(p.aiAvoidSign || -1);
+      p.aiAvoidFlipCount = p.aiAvoidSign < 0 ? 7 : 8; // 0x332D..0x3337 literal
     }
     p.aiKeepTicks = capTicks > 0 ? Math.min(5, capTicks) : 5; // 0x3327: OR 0x05 (0x3302: RES 2 -> 1 tick)
-    p.dir = (p.dir + (p.aiAvoidSign || 1) + 8) & 7; // 0x333F / 0x3342: INC A / DEC A (rodeo ±45°!)
+    p.aiAvoidStepTimer = playerTickSec;
+    p.dir = (p.dir + (p.aiAvoidSign || -1) + 8) & 7; // 0x333F / 0x3342: INC A / DEC A en CPC (antihorario = -1 en JS!)
     const raw = RITMAN.DIR8_RAW[p.dir & 7] || { x: 1, y: 0 };
     p.vx = raw.x * spd;
     p.vy = raw.y * spd;
@@ -3766,10 +3799,10 @@ function updatePlayerAI(p, dt) {
   }
   const dir = getAttackDir(p.team);
   const isHumanTeam = isTeamHuman(p.team);
-  // En MATCH2.PRG (0x01FC / 0x01FD) TODOS los jugadores de campo (humano y CPU, en los 3 niveles)
-  // corren a la MISMA velocidad base (5/8 sin balón, 4/8 con balón); la dificultad (0x0156 = 0/1/2)
-  // controla estrictamente los 6 puntos reales del Z80: 0x1FE8 (portero), 0x29AE (IX+14), 0x2A26 (marcaje),
-  // 0x2AB7 (rodeo 0x330B en Amateur), 0x2C05 (anticipación aérea Pro) y 0x311D (filtro de pase marcado en Pro)!
+  // 100% EXACTO MATCH2.PRG (0x01FC = 5/8 sin balón, 0x01FD = 4/8 conduciendo):
+  // Todos los jugadores de campo (humano y CPU, en los 3 niveles Fácil/Normal/Pro) corren exactamente al 100% de la velocidad base.
+  // La dificultad (0x0156 = 0/1/2) controla exclusivamente los 6 puntos reales del Z80: 0x1FE8 (portero), 0x29A7 (IX+14),
+  // 0x2A26 (temporización Amateur), 0x2AB7 (rodeo 0x330B en Amateur), 0x2C05 (anticipación aérea Pro) y 0x311D (filtro pase Pro).
   const effDiff = isHumanTeam ? 1 : state.difficulty;
   const diffSpeed = 1.00;
   const oppGoalY = (CONFIG.GOAL_Y1 + CONFIG.GOAL_Y2) * 0.5;
@@ -3779,11 +3812,11 @@ function updatePlayerAI(p, dt) {
   // - En equipo HUMANO (1P/Copa/2P/Online): 1C59 es el jugador controlado por el humano y 1C5B = 0xFF (NINGÚN compañero persigue!).
   //   Solo entra como perseguidor si el propio jugador controlado (state.controlled[p.team] === p) salió fuera de pantalla (0x1CE4)!
   //   Los 5 compañeros restantes SIEMPRE van a su zona táctica 0x326A + esquiva 0x330B (jamás roban el papel al humano ni se apelotonan!).
-  // - En equipo CPU: 0x06AD elige ESTRICTAMENTE 1 único perseguidor activo (1C5C); los otros 5 van a 0x326A + 0x330B!
+  // - En equipo CPU: 0x06AD elige ESTRICTAMENTE 1 único perseguidor activo (state.cpuChaser[team]) con histéresis 0x0680..0x06AA!
   const pred = state.ballPred || { p1: { x: b.x, y: b.y, ticks: 0 }, p2: { x: b.x, y: b.y, ticks: 0 } };
   const isChaser = isHumanTeam
     ? (state.controlled[p.team] === p)
-    : (findBestPlayerForBall(p.team, null) === p);
+    : (state.cpuChaser[p.team] === p);
   if (isChaser) p.chaserHoldTimer = 0.42;
 
   p.aiDecisionTimer -= dt;
@@ -3794,7 +3827,6 @@ function updatePlayerAI(p, dt) {
   //    Lee estrictamente el Kickometer GLOBAL vivo (state.kickVal, 0x44E2), sin hacer trampas con Math.max!
   if (b.owner === p) {
     state.zoneAttackTeam = p.team;
-    p.aiKeepTicks = 0;
     const kv = state.kickVal;
     const kLevel = RITMAN.kickValToLevel(kv);
     const distGoalX = (oppGoalX - p.x) * dir;
@@ -3958,6 +3990,7 @@ function updatePlayerAI(p, dt) {
     }
     const stagMul = (state.collisionMode === "physical" && p.staggerTimer > 0) ? 0.35 : 1.0;
     const spd = CONFIG.PLAYER_SPEED * diffSpeed * RITMAN.DRIBBLE_SPEED_RATIO * stagMul;
+    if (applyObstacleAvoidance330B(p, spd, dt, 5.2, true, 3)) return;
     steerAI21(p, oppGoalX, targetY, 4, 3, spd, dt, 5.2, false);
     return;
   }
@@ -4001,9 +4034,12 @@ function updatePlayerAI(p, dt) {
       // 0x2999..0x29A0: C = !(ball moving fast in X) -> en vuelo recto prioriza eje dominante
       longestFirst = Math.abs(b.vx) < 0.5 * RITMAN.TICK_HZ;
     } else {
-      // 0x29FD..0x2AB6 LITERAL DE MATCH2.PRG: defensa frente al portador rival
+      // 0x29FD..0x2AB6 + 0x2BE3..0x2C17 LITERAL DE MATCH2.PRG: defensa frente al portador rival
+      // En Fácil (0) y Normal (1), 0x2BE3 lee pred1/pred2 (balón del tick anterior); solo en Pro (2) lee el balón vivo!
       const carrier = b.owner;
       const carrierRaw = RITMAN.DIR8_RAW[carrier.dir & 7] || { x: 0, y: 0 };
+      const tgtBallX = (effDiff === 2 || state.prevBallTickX === null) ? b.x : state.prevBallTickX;
+      const tgtBallY = (effDiff === 2 || state.prevBallTickY === null) ? b.y : state.prevBallTickY;
       const goalSideDx = (b.x - p.x) * dir; // >= 0 => p está entre su propia portería y el balón (goal-side)
       const slotNum = (p.id % 7); // 1,2=DEF, 3=MID, 4,5,6=FWD
 
@@ -4011,35 +4047,37 @@ function updatePlayerAI(p, dt) {
         // RAMA A (0x2A1C..0x2A59): defensor por delante (entre su portería y el portador)
         if (goalSideDx < 4) {
           // 0x2A21 -> 0x2A82..0x2AA4 LITERAL: adelanta ±18 px en la dirección X del portador (0 si va puro N/S)
-          tx = carrierRaw.x !== 0 ? (b.x + carrierRaw.x * 18) : b.x;
-          ty = b.y;
+          tx = carrierRaw.x !== 0 ? (tgtBallX + carrierRaw.x * 18) : tgtBallX;
+          ty = tgtBallY;
           longestFirst = Math.abs(b.y - p.y) <= 6;
         } else if (effDiff === 0) {
           // 0x2A26..0x2A59 LITERAL (Amateur / Cuartos de Final):
-          // Si el portador corre recto hacia la portería del defensor (carrierRaw.x * dir < 0) -> sale a cerrar al balón (0x29F1; y 0x2AB7 rodea si choca).
-          // Si el portador va en vertical (N/S), quieto o replegando (carrierRaw.x * dir >= 0) -> temporiza 18 px por detrás (lado de portería)!
-          const carrierAdvancingAtGoal = (carrierRaw.x * dir) < 0 && Math.hypot(carrier.vx, carrier.vy) > 4;
+          // 0x2A34 inspecciona exclusivamente el rumbo (IY+12) del portador:
+          // - Si encara hacia la portería del defensor (carrierRaw.x * dir < 0) -> cierra al balón (y 0x2AB7 rodea si choca).
+          // - Si encara N/S o replegando (carrierRaw.x * dir >= 0) -> temporiza 18 px en lado de portería!
+          const carrierAdvancingAtGoal = (carrierRaw.x * dir) < 0;
           if (carrierAdvancingAtGoal) {
-            tx = b.x;
-            ty = b.y;
+            tx = tgtBallX;
+            ty = tgtBallY;
           } else {
             tx = carrier.x - dir * 18;
             ty = carrier.y;
           }
-          longestFirst = Math.abs(carrierRaw.x) === 0;
+          // 0x29F1: LD A,(0x0384); XOR 0x01 -> eje dominante si el portador va en cardinal (dir par), 8-dir si va en diagonal (dir impar)
+          longestFirst = (carrier.dir % 2 === 0);
         } else {
-          // 0x2A2A: Normal / Pro -> cierra directo al balón (0x29F1)
-          tx = b.x;
-          ty = b.y;
-          longestFirst = Math.abs(carrierRaw.x) === 0;
+          // 0x2A2A: Normal / Pro -> cierra directo al objetivo (0x2BE3: 1 tick lag en Normal, vivo en Pro)
+          tx = tgtBallX;
+          ty = tgtBallY;
+          longestFirst = (carrier.dir % 2 === 0);
         }
       } else {
         // RAMA B (0x2A5B..0x2AB6): defensor por DETRÁS del portador (superado)
         const behindDist = -goalSideDx;
         if (behindDist < 18) {
           // 0x2A61 -> 0x2A82..0x2AA4 LITERAL: se adelanta 18 px por la trayectoria del portador para recuperar lado de portería
-          tx = carrierRaw.x !== 0 ? (b.x + carrierRaw.x * 18) : b.x;
-          ty = b.y;
+          tx = carrierRaw.x !== 0 ? (tgtBallX + carrierRaw.x * 18) : tgtBallX;
+          ty = tgtBallY;
           longestFirst = Math.abs(b.y - p.y) <= 6;
         } else {
           // 0x2A63..0x2AB4 LITERAL:
@@ -4059,8 +4097,8 @@ function updatePlayerAI(p, dt) {
           }
           // 0x2A79..0x2A80: defensas 1 y 2 persiguen por detrás pero usando 0x3302 (rodeo 0x330B corto de 1 tick si chocan!)
           if (applyObstacleAvoidance330B(p, spd, dt, 5.2, true, 1)) return;
-          tx = b.x;
-          ty = b.y;
+          tx = tgtBallX;
+          ty = tgtBallY;
           longestFirst = Math.abs(b.y - p.y) <= 6;
         }
       }
@@ -4280,32 +4318,105 @@ function resolvePlayerCollisions() {
     return;
   }
 
+  // Comprobación direccional rectangular 100% LITERAL de MATCH2.PRG (0x2421..0x26AF):
+  // - Jugador <-> Jugador: r10=3 + r10=3 => C=6 en Y, 2C=12 en X (rectángulo 24x12!)
+  // - Jugador <-> Balón:   r10=3 + r10=1 => C=4 en Y, 2C=8 en X  (rectángulo direccional 16x8!)
+  // Direcciones JS: 0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE
+  function z80DirHitCheck(dir, ax, ay, ar, bx, by, br) {
+    const C = ar + br;
+    const C2 = C * 2;
+    const dx = bx - ax;
+    const dy = by - ay;
+    switch (dir & 7) {
+      case 0: return (dx > 0 && dx <= C2) && (dy >= -C && dy <= C); // E (0x25D8)
+      case 4: return (dx < 0 && dx >= -C2) && (dy >= -C && dy <= C); // W (0x25EF)
+      case 2: return (dy > 0 && dy <= C) && (dx >= -C2 && dx <= C2); // S (0x2430)
+      case 6: return (dy < 0 && dy >= -C) && (dx >= -C2 && dx <= C2); // N (0x2421)
+      case 1: return (dy >= 0 && dy <= C && dx > -C2 && dx <= C2) || (dy > -C && dy < 0 && dx >= 0 && dx <= C2); // SE (0x2616)
+      case 7: return (dy <= 0 && dy >= -C && dx > -C2 && dx <= C2) || (dy > 0 && dy < C && dx >= 0 && dx <= C2); // NE (0x2633)
+      case 3: return (dy >= 0 && dy <= C && dx >= -C2 && dx < C2) || (dy > -C && dy < 0 && dx <= 0 && dx >= -C2); // SW (0x2665)
+      case 5: return (dy <= 0 && dy >= -C && dx >= -C2 && dx < C2) || (dy > 0 && dy < C && dx <= 0 && dx >= -C2); // NW (0x2682)
+      default: return false;
+    }
+  }
+
+  // 1. Bloqueo direccional cuerpo-cuerpo 100% LITERAL de MATCH2.PRG (0x2421..0x2478 + 0x25D8..0x26AF):
+  //    Caja rectangular 24x12 (|dx|<=12, |dy|<=6). Quien choca SE DETIENE sin empujar al otro jugador!
+  //    Si un humano choca en diagonal con un eje libre, desliza por el eje libre (igual que máscara IX+11 en 0x21B4!).
   for (let i = 0; i < state.players.length; i++) {
     for (let j = i + 1; j < state.players.length; j++) {
       const a = state.players[i], c = state.players[j];
-      const dx = c.x - a.x, dy = (c.y - a.y) * 2.0; // Perspectiva 2:1 exacta (0x2442: SLA C!)
-      const d = Math.hypot(dx, dy);
-      if (d <= 0.001 || d >= minDist) continue;
+      const aPreX = a.prevStepX !== undefined ? a.prevStepX : a.x;
+      const aPreY = a.prevStepY !== undefined ? a.prevStepY : a.y;
+      const cPreX = c.prevStepX !== undefined ? c.prevStepX : c.x;
+      const cPreY = c.prevStepY !== undefined ? c.prevStepY : c.y;
 
-      const nx = dx / d, ny = dy / d;
-      const overlap = minDist - d;
+      const aSpd = Math.hypot(a.vx, a.vy);
+      const cSpd = Math.hypot(c.vx, c.vy);
+      const aHitsC = (aSpd > 2) && z80DirHitCheck(a.dir, aPreX, aPreY, 3, cPreX, cPreY, 3);
+      const cHitsA = (cSpd > 2) && z80DirHitCheck(c.dir, cPreX, cPreY, 3, aPreX, aPreY, 3);
+      const overlapRect = Math.abs(c.x - a.x) < 12.0 && Math.abs(c.y - a.y) < 6.0;
 
-      // 1. Separación sólida simétrica pura (0x2465..0x2478: piezas rígidas, sin empuje ni rebote)
-      a.x -= nx * overlap * 0.5;
-      a.y -= ny * overlap * 0.25;
-      c.x += nx * overlap * 0.5;
-      c.y += ny * overlap * 0.25;
+      if (!aHitsC && !cHitsA && !overlapRect) continue;
 
-      // 2. Bloqueo sólido puro (0x2465..0x2478): anula velocidad entrante y marca BIT 3,(IX+12) para rodeo 0x330B (sin stagger ni empuje!)
-      const aInto = a.vx * nx + a.vy * ny;
-      if (aInto > 2) a.blockedByCollision = true;
-      if (aInto > 0) { a.vx -= aInto * nx; a.vy -= aInto * ny; }
-      const cInto = -(c.vx * nx + c.vy * ny);
-      if (cInto > 2) c.blockedByCollision = true;
-      if (cInto > 0) { c.vx += cInto * nx; c.vy += cInto * ny; }
+      if (aHitsC) {
+        a.blockedByCollision = true;
+        if (!isTeamHuman(a.team)) {
+          // 0x2465..0x2478: la IA se frena limpia sin moverse ni empujar al rival -> 0x330B rodea en el siguiente tick!
+          a.x = aPreX;
+          a.y = aPreY;
+          a.vx = 0;
+          a.vy = 0;
+        } else {
+          // 0x21B4 (IX+11): el humano conserva el eje no bloqueado si corre en diagonal (desliza limpio por el costado!)
+          const dxAC = cPreX - aPreX, dyAC = cPreY - aPreY;
+          if (Math.abs(dxAC) * 0.5 >= Math.abs(dyAC)) {
+            if (Math.sign(a.vx) === Math.sign(dxAC)) { a.x = aPreX; a.vx = 0; }
+          } else {
+            if (Math.sign(a.vy) === Math.sign(dyAC)) { a.y = aPreY; a.vy = 0; }
+          }
+        }
+      }
+      if (cHitsA) {
+        c.blockedByCollision = true;
+        if (!isTeamHuman(c.team)) {
+          c.x = cPreX;
+          c.y = cPreY;
+          c.vx = 0;
+          c.vy = 0;
+        } else {
+          const dxCA = aPreX - cPreX, dyCA = aPreY - cPreY;
+          if (Math.abs(dxCA) * 0.5 >= Math.abs(dyCA)) {
+            if (Math.sign(c.vx) === Math.sign(dxCA)) { c.x = cPreX; c.vx = 0; }
+          } else {
+            if (Math.sign(c.vy) === Math.sign(dyCA)) { c.y = cPreY; c.vy = 0; }
+          }
+        }
+      }
 
-      // 3. Traspaso deliberado a compañero si el balón está físicamente en sus pies y se camina hacia él
+      // Separación mínima anti-solapamiento SOLO si siguen penetrando el rectángulo 24x12 (sin empujar al jugador bloqueado/quieto)
+      const dxNow = c.x - a.x;
+      const dyNow = c.y - a.y;
+      if (Math.abs(dxNow) < 11.6 && Math.abs(dyNow) < 5.8) {
+        const penX = 11.6 - Math.abs(dxNow);
+        const penY = 5.8 - Math.abs(dyNow);
+        const aW = aHitsC && !cHitsA ? 1.0 : (!aHitsC && cHitsA ? 0.0 : 0.5);
+        const cW = 1.0 - aW;
+        if (penX * 0.5 <= penY) {
+          const sgn = dxNow >= 0 ? 1 : -1;
+          a.x -= sgn * penX * aW;
+          c.x += sgn * penX * cW;
+        } else {
+          const sgn = dyNow >= 0 ? 1 : -1;
+          a.y -= sgn * penY * aW;
+          c.y += sgn * penY * cW;
+        }
+      }
+
+      // 2. Traspaso deliberado a compañero si el balón está físicamente en sus pies y se camina hacia él
       if (a.team === c.team) {
+        const dAC = Math.hypot(c.x - a.x, (c.y - a.y) * 2) || 1;
+        const nx = (c.x - a.x) / dAC, ny = ((c.y - a.y) * 2) / dAC;
         if (b.owner === a && c.role !== "GK" && c.ballTouchCooldown <= 0 && b.z <= 5.5) {
           const fA = dirToVec(a.dir);
           if (Math.abs(c.x - b.x) < 8 && Math.abs(c.y - b.y) < 4.5 && (fA.x * nx + fA.y * ny) > 0.35) {
@@ -4329,18 +4440,33 @@ function resolvePlayerCollisions() {
     }
   }
 
-  // 4. ROBO AUTÉNTICO DE MATCH2.PRG (0x1E3A..0x1E7F + 0x2479..0x24F7):
-  //    Si el balón conducido en los pies del portador entra en la caja 8x4 de un rival (sin cooldown),
-  //    el rival intercepta directamente el balón (silencioso, sin empujón ni stagger)!
+  // 3. ROBO DIRECCIONAL 100% LITERAL DE MATCH2.PRG (0x2297..0x26AF + 0x1E41..0x1E7F + 0x24D5..0x24F7):
+  //    - Se evalúa con la posición YA ACTUALIZADA del balón conducido (0x1E2C: CALL 0x2135 ANTES de colisiones!)
+  //    - Si el rival CPU fue frenado por el cuerpo 24x12 del portador (0x2465 -> blockedByCollision), NO atraviesa el cuerpo para robar!
+  //    - Caja direccional exacta 16x8 (r10=3 + balón r10=1 => C=4, 2C=8) SOLO en el sentido de avance!
   if (b.owner) {
     const carrier = b.owner;
+    const carrierSpd = Math.hypot(carrier.vx, carrier.vy);
     for (const opp of state.players) {
       if (opp.team === carrier.team || opp.role === "GK" || opp.ballTouchCooldown > 0) continue;
       if (Math.abs(opp.z - b.z) > 5.0) continue;
-      if (Math.abs(opp.x - b.x) < CONFIG.DIAMOND_RX && Math.abs(opp.y - b.y) < CONFIG.DIAMOND_RY) {
+      if (!isTeamHuman(opp.team) && opp.blockedByCollision) continue;
+
+      const oppPreX = opp.prevStepX !== undefined ? opp.prevStepX : opp.x;
+      const oppPreY = opp.prevStepY !== undefined ? opp.prevStepY : opp.y;
+      const oppSpd = Math.hypot(opp.vx, opp.vy);
+      const oppSidestepping = !isTeamHuman(opp.team) && (opp.aiKeepTicks || 0) > 0;
+
+      // 0x2297: el rival roba si al avanzar su caja direccional 16x8 alcanza el balón (sin estar rodeando por 0x330B!)
+      const oppHitsBall = !oppSidestepping && (oppSpd > 2) && z80DirHitCheck(opp.dir, oppPreX, oppPreY, 3, b.x, b.y, 1);
+
+      // 0x1E4B: el portador pierde el balón si lo mete literalmente dentro del rival al avanzar hacia él
+      const ballHitsOpp = (carrierSpd > 2) && z80DirHitCheck(carrier.dir, b.x, b.y, 1, opp.x, opp.y, 3);
+
+      if (oppHitsBall || ballHitsOpp) {
         b.owner = opp;
-        carrier.ballTouchCooldown = 0.28;
-        opp.ballTouchCooldown = 0.14;
+        carrier.ballTouchCooldown = 0.14;
+        opp.ballTouchCooldown = 0.12;
         state.lastTouchTeam = opp.team;
         state.zoneAttackTeam = opp.team;
         state.indirectThrowIn = false;
@@ -4354,7 +4480,8 @@ function resolvePlayerCollisions() {
 /* --- Colisión 3D 100% LITERAL balón <-> jugador / portero portada de MATCH2.PRG (0x232C..0x241F, 0x247C..0x25D6, 0x2808 y 0x3478..0x355C) --- */
 function resolveBallPlayerDiamonds() {
   const b = state.ball;
-  if (b.owner) return;
+  // 0x2479 (LD A,(0x31C2); CP 0x0F; RET NC): durante el saque de centro nadie puede atrapar el balón hasta ejecutar el saque 0x360D!
+  if (state.kickoffPending || b.owner) return;
   const hz = RITMAN.TICK_HZ;
 
   for (const p of state.players) {
@@ -4744,21 +4871,27 @@ function updatePhysics(dt) {
   // Predictor de trayectoria del balón 1:1 (0x36FF) ANTES de seleccionar jugadores activos e IA!
   predictBallTrajectory();
 
-  // Auto-seleccionar jugador humano más cercano al destino pred2/pred1 del balón (0x06AD)
+  // Auto-seleccionar jugador humano más cercano (0x06AD) y actualizar el perseguidor único de la CPU con histéresis (0x0680..0x06AA)
   if (isTeamHuman(0)) autoSelectNearest(0);
+  else state.cpuChaser[0] = findBestPlayerForBall(0, state.cpuChaser[0]);
   if (isTeamHuman(1)) autoSelectNearest(1);
+  else state.cpuChaser[1] = findBestPlayerForBall(1, state.cpuChaser[1]);
 
-  // Saque de centro: hasta que el equipo sacador toque o mueva el balón del punto central,
-  // el equipo que no saca espera en su campo (con brazos en alto si acaba de meter gol, 1:1 Amstrad CPC!)
-  if (state.kickoffPending) {
-    const moved = b.owner !== null
-      || Math.hypot(b.x - CONFIG.PITCH_W / 2, b.y - CONFIG.CENTER_Y) > 2.5
-      || Math.hypot(b.vx, b.vy) > 2;
-    if (moved) {
-      state.kickoffPending = false;
-      state.kickoffCelebrateTeam = -1;
-      for (const pl of state.players) pl.celebrate = false;
-    }
+  // Saque de centro 1:1 EXACTO de MATCH2.PRG (0x339B..0x3463 + 0x2B79..0x2BC1 + 0x360D):
+  // - Mientras state.kickoffPending está activo (0x31C2 == 0x0F), NADIE puede cruzar al campo contrario ni robar el balón:
+  //   todos los jugadores salvo el sacador esperan quietos en su formación 0x0F (brazos en alto si acaban de marcar),
+  //   y el sacador camina automáticamente detrás del balón (spotX = cx - atkDir*8) y queda bloqueado mirando al balón
+  //   hasta pulsar DISPARO (saque directo con Tabla 0 @ 0x360D, glideTicks=48), liberando al instante el juego abierto!
+  const kickoffLock = state.kickoffPending;
+  if (kickoffLock) {
+    if (state.setPieceInputGuard > 0) state.setPieceInputGuard = Math.max(0, state.setPieceInputGuard - dt);
+    b.owner = null;
+    b.x = CONFIG.PITCH_W / 2;
+    b.y = CONFIG.CENTER_Y;
+    b.z = 0;
+    b.vx = 0; b.vy = 0; b.vz = 0;
+    b.prevX = b.x; b.prevY = b.y; b.prevZ = 0;
+    b.tickAccum = 0;
   }
 
   // Actualizar jugadores y saltos verticales
@@ -4771,15 +4904,80 @@ function updatePhysics(dt) {
     if (p.backheelFlash > 0) p.backheelFlash -= dt;
     if (p.chaserHoldTimer > 0) p.chaserHoldTimer -= dt;
 
-    if (state.kickoffPending && p.team !== state.kickoffTeam && p.role !== "GK") {
-      p.vx = 0; p.vy = 0;
-      if (p.celebrate) p.animTime = 0;
-    } else if (state.kickoffPending && p.team === state.kickoffTeam && !isTeamHuman(p.team) && (p.id % 7) === 6) {
-      steerAI21(p, b.x, b.y, 2, 1.5, CONFIG.PLAYER_SPEED * 0.85, dt, 5.0, false);
-    } else if (state.kickoffPending && p.team === state.kickoffTeam && p.role !== "GK" && !(isTeamHuman(p.team) && state.controlled[p.team] === p)) {
-      p.vx = 0; p.vy = 0;
-    } else if (p.role === "GK") {
+    if (p.role === "GK") {
       updateGoalkeeper(p, dt);
+    } else if (kickoffLock) {
+      if (p.team === state.kickoffTeam && (p.id % 7) === 6) {
+        if (isTeamHuman(p.team)) state.controlled[p.team] = p;
+        const atkDir = getAttackDir(p.team);
+        const spotX = CONFIG.PITCH_W / 2 - atkDir * 8; // 0x33B2..0x33D4: justo detrás del balón central
+        const spotY = CONFIG.CENTER_Y;
+        const atSpot = Math.abs(p.x - spotX) <= 1.5 && Math.abs(p.y - spotY) <= 1.2;
+        if (!atSpot) {
+          // 0x33D6..0x33E0: se coloca automáticamente detrás del balón ignorando direcciones para impedir cruzar sin sacar
+          steerAI21(p, spotX, spotY, 1.5, 1.2, CONFIG.PLAYER_SPEED * 0.90, dt, 5.0, false);
+          if (isTeamHuman(p.team)) getHumanInput(p.team);
+        } else {
+          // 0x33E1..0x3463: inmóvil mirando al balón hasta pulsar DISPARO (o espera CPU 0x2B9B -> 0x2BAC)
+          p.x = spotX; p.y = spotY;
+          p.vx = 0; p.vy = 0;
+          p.dir = atkDir === 1 ? 0 : 4;
+          p.animTime = 0;
+          let shouldKick = false;
+          let joyDir = 8;
+          if (isTeamHuman(p.team)) {
+            const inp = getHumanInput(p.team);
+            joyDir = getJoystickDir9(inp.dx, inp.dy);
+            shouldKick = inp.kickEdge && (state.setPieceInputGuard || 0) <= 0;
+          } else {
+            state.kickoffCpuTimer = Math.max(0, (state.kickoffCpuTimer || 0) - dt);
+            if (state.kickoffCpuTimer <= 0) {
+              // 0x2BAC..0x2BC1: saque CPU entre 0(S), 4(N), 5(NW) y 7(SW) (espejado si ataca hacia izquierda)
+              const baseOpts = [0, 4, 5, 7];
+              let d = baseOpts[Math.floor(Math.random() * baseOpts.length)];
+              if (atkDir === -1 && d < 8) d = (8 - d) & 7;
+              joyDir = d;
+              shouldKick = true;
+            }
+          }
+          if (shouldKick) {
+            const hz = RITMAN.TICK_HZ;
+            const mirrorX = (atkDir === -1);
+            const d = (mirrorX && joyDir < 8) ? ((8 - joyDir) & 7) : joyDir;
+            const row = SET_PIECE_TABLES.kickoff[d];
+            b.vx = (mirrorX ? -row[0] : row[0]) * hz;
+            b.vy = row[1] * hz;
+            b.vz = row[2] * hz;
+            b.x = CONFIG.PITCH_W / 2;
+            b.y = CONFIG.CENTER_Y;
+            b.z = 0;
+            b.prevX = b.x; b.prevY = b.y; b.prevZ = 0;
+            b.bouncedThisTick = false;
+            b.glideTicks = 48; // 0x3607 literal: 0x30 = 48 ticks sin fricción
+            b.glideTimer = 48 / hz;
+            b.crossedOverBar = false;
+            b.tickAccum = 1.0;
+            p.kickTimer = 0.22;
+            p.throwRecovery = 0.14;
+            p.ballTouchCooldown = 0.26;
+            state.lastTouchTeam = p.team;
+            state.zoneAttackTeam = p.team;
+            state.indirectThrowIn = false;
+            state.kickoffPending = false;
+            state.kickoffCelebrateTeam = -1;
+            for (const pl of state.players) pl.celebrate = false;
+            predictBallTrajectory();
+            if (isTeamHuman(p.team)) {
+              const bestRec = findBestPlayerForBall(p.team, null);
+              if (bestRec) state.controlled[p.team] = bestRec;
+            }
+            AUDIO.kick();
+          }
+        }
+      } else {
+        p.vx = 0; p.vy = 0;
+        if (p.celebrate) p.animTime = 0;
+      }
     } else if (isTeamHuman(p.team) && state.controlled[p.team] === p) {
       p.chaserHoldTimer = 0.42;
       const sx = p.x - state.camX;
@@ -4823,6 +5021,8 @@ function updatePhysics(dt) {
     }
 
     // Perspectiva 2:1 EXACTA de MATCH2.PRG (tabla 0x2210: |dx|=2, |dy|=1 -> Y exactamente al 50% de X para TODOS, incluido portero!)
+    p.prevStepX = p.x;
+    p.prevStepY = p.y;
     const yScale = 0.50;
     p.x += (p.vx + p.impX) * dt;
     p.y += (p.vy + p.impY) * yScale * dt;
@@ -4830,15 +5030,25 @@ function updatePhysics(dt) {
     p.x = Math.max(CONFIG.goalLeftX(p.y) - 14, Math.min(CONFIG.goalRightX(p.y) + 14, p.x));
   }
 
+  // 0x1E2C (CALL 0x2135): actualizar posición del balón conducido ANTES de evaluar choques/robos!
+  // Al girar en diagonal para proteger el balón, el robo se comprueba en la NUEVA posición (no en la vieja del frame anterior!)
+  if (b.owner) {
+    const oPre = b.owner;
+    const fPre = RITMAN.DIR8_RAW[oPre.dir & 7] || dirToVec(oPre.dir);
+    b.x = oPre.x + fPre.x * 8;
+    b.y = oPre.y + fPre.y * 4;
+    b.z = oPre.z;
+  }
+
   // Choques entre jugadores y robo (modo CPC rígido o físico HTML5)
   resolvePlayerCollisions();
 
   if (b.owner) {
-    // Balón conducido a los pies del jugador (tanto en el suelo como en pleno salto!)
+    // Re-sincronizar balón conducido a los pies del propietario resultante (0x217B..0x2189: ±8 en X, ±4 en Y)
     const o = b.owner;
-    const f = dirToVec(o.dir);
-    b.x = o.x + f.x * 8;
-    b.y = o.y + f.y * 4;
+    const fRaw = RITMAN.DIR8_RAW[o.dir & 7] || dirToVec(o.dir);
+    b.x = o.x + fRaw.x * 8;
+    b.y = o.y + fRaw.y * 4;
     b.z = o.z;
     b.prevX = b.x; b.prevY = b.y; b.prevZ = b.z;
     b.bouncedThisTick = false;
@@ -4986,6 +5196,14 @@ function updatePhysics(dt) {
     }
   }
 
+  // 0x0174 (CALL 0x36D9): actualiza pred1/pred2 al final de cada tick Z80 (retardo real de 1 tick en Fácil/Normal en 0x2BE3)
+  state.prevBallTickAccum = (state.prevBallTickAccum || 0) + dt * RITMAN.TICK_HZ;
+  if (state.prevBallTickX === null || state.prevBallTickAccum >= 1.0) {
+    state.prevBallTickAccum = state.prevBallTickAccum >= 1.0 ? (state.prevBallTickAccum - Math.floor(state.prevBallTickAccum)) : 0;
+    state.prevBallTickX = b.x;
+    state.prevBallTickY = b.y;
+  }
+
   checkBoundariesAndGoals();
 }
 
@@ -5067,6 +5285,12 @@ function getJoystickDir9(dx, dy) {
 // Tablas EXACTAS 1:1 de balón parado desensambladas de MATCH2.PRG (0x360D..0x36DC, Amstrad CPC)
 // Cada entrada: [vx_z80, vy_z80, vz_z80] LITERAL de ROM en px/tick (sin hacks de desproyección!) para las 9 direcciones (0:S..7:SW, 8:NEUTRO)
 const SET_PIECE_TABLES = {
+  // 0x360D (Tabla 0, estado 0x0F): Saque de centro (equipo atacando +X; atacando -X espeja X y joyDir)
+  kickoff: [
+    [ 0.250, 2.000, 1.50], [ 2.000, 0.750, 2.25], [ 3.000, 0.000, 2.50],
+    [ 2.000,-0.750, 2.25], [ 0.250,-2.000, 1.50], [ 0.125,-2.000, 0.00],
+    [ 2.000, 0.000, 0.00], [ 0.125, 2.000, 0.00], [ 2.000, 0.000, 2.25],
+  ],
   // 0x3694 (Tabla 5, estados 0x14-0x16): Saque de banda SUPERIOR (Y=0x27 -> hacia abajo +Y)
   throwTop: [
     [ 0.000, 1.625, 1.50], [ 2.000, 1.625, 1.50], [ 2.000, 1.000, 1.00],
@@ -6589,6 +6813,7 @@ function launchTournamentMatch() {
   state.teamIdx[1] = rival;
   state.mode = "cup";
   state.difficulty = TOURNAMENT.getCurrentDifficulty();
+  if (selDiff) selDiff.value = String(state.difficulty);
   startNewMatch();
 }
 
@@ -6675,6 +6900,7 @@ function setHostOptionsLocked(locked) {
 function applySelectsFromState() {
   if (selTeam1) selTeam1.value = String(state.teamIdx[0]);
   if (selTeam2) selTeam2.value = String(state.teamIdx[1]);
+  if (selDiff) selDiff.value = String(state.difficulty);
   if (selTime) selTime.value = String(state.matchDuration);
   if (selSpeed) {
     const matchOpt = Array.from(selSpeed.options).find(o => Math.abs(Number(o.value) - state.speedScale) < 0.005);
@@ -7058,7 +7284,13 @@ function syncFromMenu(save = true) {
   }
   state.mode = selMode.value;
   if (state.mode !== "online") lastOfflineMode = state.mode;
-  state.difficulty = Number(selDiff.value);
+  if (TOURNAMENT.active && state.mode === "cup" && state.phase !== "menu") {
+    // En Copa activa, la ronda fija siempre su dificultad progresiva (0=Cuartos, 1=Semis, 2=Final)
+    state.difficulty = TOURNAMENT.getCurrentDifficulty();
+    if (selDiff) selDiff.value = String(state.difficulty);
+  } else {
+    state.difficulty = Number(selDiff.value);
+  }
   state.matchDuration = Number(selTime.value);
   state.speedScale = Number(selSpeed.value);
   state.manualGK = selGk ? selGk.value === "manual" : true;
