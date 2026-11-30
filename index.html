@@ -502,8 +502,8 @@
           <div class="field">
             <label>Choques y Robos</label>
             <select id="sel-collision">
-              <option value="physical" selected>Moderno (impulsos y robos)</option>
-              <option value="cpc">CPC clásico (bloqueo rígido)</option>
+              <option value="cpc" selected>CPC clásico (bloqueo rígido)</option>
+              <option value="physical">Moderno (impulsos y robos)</option>
             </select>
           </div>
           <div class="field">
@@ -1948,7 +1948,7 @@ const NET = (() => {
         cam: state.cameraMode || "smooth",
         tac0: state.teamTactic[0] | 0,
         tac1: state.teamTactic[1] | 0,
-        col: state.collisionMode || "physical",
+        col: state.collisionMode || "cpc",
       };
     },
 
@@ -2817,7 +2817,7 @@ const state = {
   allowBackheel: true,  // true cuando kickometerMode === 0
   controlMode: "analog",   // "analog" (Moderno gradual 360°) | "cpc" (8 direcciones 1:1 sin normalizar diagonal)
   cameraMode: "smooth",    // "smooth" (Moderno campo fluido) | "cpc" (scroll rígido 1:1 al balón)
-  collisionMode: "physical", // "physical" (Moderno impulsos y robos) | "cpc" (bloqueo rígido 1:1 + robo directo)
+  collisionMode: "cpc",    // "cpc" (1:1 MATCH2.PRG bloqueo rígido sin empujones) | "physical" (Moderno impulsos y robos)
   teamTactic: [0, 0],   // 0x0D99 / 0x0D9C: 0 = Ofensiva clásica (0x629C), 1 = Equilibrada/Alt (0x6338)
   matchDuration: 420,   // 7 min Clásica CPC (3.5+3.5 -> ~4.67 s por minuto de reloj, fiel al original)
   teamIdx: [0, 1],
@@ -2919,6 +2919,10 @@ function createPlayers() {
         volleyWindow: 0,
         chaserHoldTimer: 0,     // Histéresis IX+13 (0x1D29): evita que un perseguidor se dé la vuelta bruscamente
         aiKeepTicks: 0,         // Contador IX+14 bits 0..2 (0x29AE/0x29CE/0x334C): mantiene paso sin bloquearse (NO salto!)
+        aiAvoidFlipCount: 7,    // Contador IX+14 nibble alto (0x3329..0x3337): alterna lado de rodeo ±45° en 0x330B
+        aiAvoidSign: 1,         // Bit 3 de IX+14 (0x333A): +1 horario / -1 antihorario al esquivar obstáculo
+        aiStalemateTicks: 24,   // Contador 0x29D4 (0x18 = 24 ticks): desbloqueo si choca frontalmente en 0x29D5
+        blockedByCollision: false, // Bit 3 de IX+12 (0x2472): bloqueado por otro jugador en el tick actual
         aiPassCooldown: 0,      // Evita ping-pong de pases cortos en la IA (MATCH2.PRG 0x2AE3..0x3124)
         backheelFlash: 0,       // Indicador visual breve al ejecutar taconazo
         aiDecisionTimer: Math.random() * 0.3,
@@ -2969,7 +2973,7 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
     p.animTime = 0;
     p.charge = 0; p.chargeDir = 1; p.charging = false;
     p.fireLatch = false; p.latchedKickVal = null; p.justCaughtVolley = false; p.volleyWindow = 0;
-    p.chaserHoldTimer = 0; p.aiKeepTicks = 0; p.aiPassCooldown = 0;
+    p.chaserHoldTimer = 0; p.aiKeepTicks = 0; p.aiAvoidFlipCount = 7; p.aiAvoidSign = 1; p.aiStalemateTicks = 24; p.blockedByCollision = false; p.aiPassCooldown = 0;
     p.kickTimer = 0; p.lungeTimer = 0; p.ballTouchCooldown = 0; p.backheelFlash = 0;
   });
 
@@ -3720,6 +3724,38 @@ function steerAI21(p, tx, ty, deadX, deadY, spd, dt, animRate, longestAxisFirst 
   return true;
 }
 
+// Rutina 100% LITERAL 0x330B..0x335C de MATCH2.PRG (esquiva de obstáculos al chocar con otro jugador):
+// - Llamada en CADA tick por los 5 jugadores en formación (0x3270) y por el perseguidor rival en Amateur (0x2AB7)!
+// - Si BIT 3,(IX+12) está activo (blockedByCollision), gira ±45° durante 5 ticks de jugador (~0.43 s) para rodear
+//   en lugar de empujar o chocar frontalmente contra el rival o un compañero!
+function applyObstacleAvoidance330B(p, spd, dt, animRate, checkBlocked, capTicks = 0) {
+  const playerTickRate = (5 / 8) * RITMAN.TICK_HZ;
+  if (checkBlocked && p.blockedByCollision) {
+    p.blockedByCollision = false;
+    p.aiAvoidFlipCount = (p.aiAvoidFlipCount === undefined ? 7 : p.aiAvoidFlipCount) - 1;
+    if (p.aiAvoidFlipCount < 0) {
+      p.aiAvoidSign = -(p.aiAvoidSign || 1);
+      p.aiAvoidFlipCount = p.aiAvoidSign > 0 ? 7 : 8; // 0x332D..0x3337 literal
+    }
+    p.aiKeepTicks = capTicks > 0 ? Math.min(5, capTicks) : 5; // 0x3327: OR 0x05 (0x3302: RES 2 -> 1 tick)
+    p.dir = (p.dir + (p.aiAvoidSign || 1) + 8) & 7; // 0x333F / 0x3342: INC A / DEC A (rodeo ±45°!)
+    const raw = RITMAN.DIR8_RAW[p.dir & 7] || { x: 1, y: 0 };
+    p.vx = raw.x * spd;
+    p.vy = raw.y * spd;
+    p.animTime += dt * animRate;
+    return true;
+  }
+  if ((p.aiKeepTicks || 0) > 0) {
+    p.aiKeepTicks = Math.max(0, p.aiKeepTicks - dt * playerTickRate);
+    const rawKeep = RITMAN.DIR8_RAW[p.dir & 7] || { x: 1, y: 0 };
+    p.vx = rawKeep.x * spd;
+    p.vy = rawKeep.y * spd;
+    p.animTime += dt * animRate;
+    return true;
+  }
+  return false;
+}
+
 function updatePlayerAI(p, dt) {
   const b = state.ball;
   // 0x1CF7: durante el gesto de chut (kickTimer > 0), mantiene la orientación del disparo y NO se gira bruscamente hacia un lado!
@@ -3732,18 +3768,22 @@ function updatePlayerAI(p, dt) {
   const isHumanTeam = isTeamHuman(p.team);
   // En MATCH2.PRG (0x01FC / 0x01FD) TODOS los jugadores de campo (humano y CPU, en los 3 niveles)
   // corren a la MISMA velocidad base (5/8 sin balón, 4/8 con balón); la dificultad (0x0156 = 0/1/2)
-  // controla estrictamente los 5 puntos reales del Z80: 0x1FE8 (portero), 0x29AE (IX+14), 0x2A26 (marcaje),
-  // 0x2C05 (anticipación aérea Pro) y 0x311D (filtro de pase marcado en Pro)!
+  // controla estrictamente los 6 puntos reales del Z80: 0x1FE8 (portero), 0x29AE (IX+14), 0x2A26 (marcaje),
+  // 0x2AB7 (rodeo 0x330B en Amateur), 0x2C05 (anticipación aérea Pro) y 0x311D (filtro de pase marcado en Pro)!
   const effDiff = isHumanTeam ? 1 : state.difficulty;
   const diffSpeed = 1.00;
   const oppGoalY = (CONFIG.GOAL_Y1 + CONFIG.GOAL_Y2) * 0.5;
   const oppGoalX = dir === 1 ? CONFIG.goalRightX(oppGoalY) : CONFIG.goalLeftX(oppGoalY);
 
-  // 0x06AD + 0x1D25: ESTRICTAMENTE 1 ÚNICO PERSEGUIDOR ACTIVO POR EQUIPO!
-  // Los otros 5 jugadores de campo van SIEMPRE directo a su zona de formación (0x326A), jamás se apelotonan!
+  // 0x05E3..0x0647 + 0x1C59..0x1C5C LITERAL DE MATCH2.PRG:
+  // - En equipo HUMANO (1P/Copa/2P/Online): 1C59 es el jugador controlado por el humano y 1C5B = 0xFF (NINGÚN compañero persigue!).
+  //   Solo entra como perseguidor si el propio jugador controlado (state.controlled[p.team] === p) salió fuera de pantalla (0x1CE4)!
+  //   Los 5 compañeros restantes SIEMPRE van a su zona táctica 0x326A + esquiva 0x330B (jamás roban el papel al humano ni se apelotonan!).
+  // - En equipo CPU: 0x06AD elige ESTRICTAMENTE 1 único perseguidor activo (1C5C); los otros 5 van a 0x326A + 0x330B!
   const pred = state.ballPred || { p1: { x: b.x, y: b.y, ticks: 0 }, p2: { x: b.x, y: b.y, ticks: 0 } };
-  const designatedChaser = findBestPlayerForBall(p.team, isHumanTeam ? state.controlled[p.team] : null);
-  const isChaser = (designatedChaser === p);
+  const isChaser = isHumanTeam
+    ? (state.controlled[p.team] === p)
+    : (findBestPlayerForBall(p.team, null) === p);
   if (isChaser) p.chaserHoldTimer = 0.42;
 
   p.aiDecisionTimer -= dt;
@@ -3922,10 +3962,9 @@ function updatePlayerAI(p, dt) {
     return;
   }
 
-  // 2. ÚNICO PERSEGUIDOR ACTIVO 100% LITERAL DE MATCH2.PRG (0x2978..0x2AC8 + 0x2BE3..0x2C37 + 0x330B..0x335C):
-  //    Solo el jugador seleccionado por 0x06AD (isChaser) persigue el balón libre o al portador rival!
-  //    NOTA CRÍTICA VERIFICADA EN MATCH2.PRG: la IA de campo JAMÁS salta (0x29F9 siempre ejecuta SCF; RLA -> bit 0 = 1 = sin FIRE!).
-  //    Lo que hacen 0x29AE (SET 1,(IX+14)) y 0x29CE (SET 2,(IX+14)) es activar el temporizador de paso continuo IX+14 (0x334C)!
+  // 2. ÚNICO PERSEGUIDOR ACTIVO 100% LITERAL DE MATCH2.PRG (0x2978..0x2ACA + 0x2BE3..0x2C37 + 0x330B..0x335C):
+  //    NOTA CRÍTICA VERIFICADA EN MATCH2.PRG: la IA de campo JAMÁS salta (0x29F9 siempre fuerza bit 0 = 1 -> sin FIRE!).
+  //    En Amateur (diff === 0), 0x2AB7 llama a 0x330B en CADA tick: al tocar a otro jugador, rodea ±45° 5 ticks en vez de presionar/empujar!
   const opponentHasBall = b.owner && b.owner.team !== p.team;
   const ballFree = !b.owner;
   if (isChaser && (ballFree || opponentHasBall)) {
@@ -3933,18 +3972,16 @@ function updatePlayerAI(p, dt) {
     const stagMul = (state.collisionMode === "physical" && p.staggerTimer > 0) ? 0.35 : 1.0;
     const spd = CONFIG.PLAYER_SPEED * diffSpeed * stagMul;
 
-    // 0x2AB7..0x2ACA -> 0x334C..0x335C LITERAL: si el contador IX+14 (aiKeepTicks) > 0, mantiene su dirección actual
-    // durante esos 4..6 ticks de jugador sin congelarse ni dar saltitos!
-    if ((p.aiKeepTicks || 0) > 0) {
-      p.aiKeepTicks = Math.max(0, p.aiKeepTicks - dt * playerTickRate);
-      const rawKeep = RITMAN.DIR8_RAW[p.dir & 7] || { x: dir, y: 0 };
-      p.vx = rawKeep.x * spd;
-      p.vy = rawKeep.y * spd;
-      p.animTime += dt * 5.2;
+    // 0x2AB7..0x2ACA LITERAL:
+    // - Amateur (effDiff === 0): comprueba bloqueo en CADA tick (checkBlocked = true) -> rodea ±45° al contactar!
+    // - Normal / Pro (effDiff >= 1): solo continúa cuenta atrás si IX+14 > 0 (checkBlocked = false)!
+    if (applyObstacleAvoidance330B(p, spd, dt, 5.2, effDiff === 0)) {
       return;
     }
 
     let tx, ty;
+    let longestFirst = false;
+
     if (ballFree) {
       // 0x2BE3..0x2C37 LITERAL: pred2 si alcanzable (t1/2+16), si no pred1;
       // 0x2C05: SOLO en dificultad 2 (Pro) cambia al balón vivo y añade adelanto +2 ticks si b.z > 0!
@@ -3961,42 +3998,88 @@ function updatePlayerAI(p, dt) {
         tx += (b.vx / RITMAN.TICK_HZ) * 2;
         ty += (b.vy / RITMAN.TICK_HZ) * 2;
       }
+      // 0x2999..0x29A0: C = !(ball moving fast in X) -> en vuelo recto prioriza eje dominante
+      longestFirst = Math.abs(b.vx) < 0.5 * RITMAN.TICK_HZ;
     } else {
-      // 0x29FD..0x2AB4 LITERAL: defensa respecto al portador rival (lado de portería vs por detrás)
+      // 0x29FD..0x2AB6 LITERAL DE MATCH2.PRG: defensa frente al portador rival
       const carrier = b.owner;
-      const goalSideDx = (carrier.x - p.x) * dir; // > 0 => p está entre su propia portería y el portador (goal-side)
+      const carrierRaw = RITMAN.DIR8_RAW[carrier.dir & 7] || { x: 0, y: 0 };
+      const goalSideDx = (b.x - p.x) * dir; // >= 0 => p está entre su propia portería y el balón (goal-side)
+      const slotNum = (p.id % 7); // 1,2=DEF, 3=MID, 4,5,6=FWD
+
       if (goalSideDx >= 0) {
+        // RAMA A (0x2A1C..0x2A59): defensor por delante (entre su portería y el portador)
         if (goalSideDx < 4) {
-          tx = carrier.x - dir * 18;
-          ty = carrier.y;
+          // 0x2A21 -> 0x2A82..0x2AA4 LITERAL: adelanta ±18 px en la dirección X del portador (0 si va puro N/S)
+          tx = carrierRaw.x !== 0 ? (b.x + carrierRaw.x * 18) : b.x;
+          ty = b.y;
+          longestFirst = Math.abs(b.y - p.y) <= 6;
         } else if (effDiff === 0) {
-          // 0x2A26..0x2A59 LITERAL: en Amateur, si el portador no corre hacia atrás, temporiza 18 px por delante!
-          const carrierRaw = RITMAN.DIR8_RAW[carrier.dir & 7] || { x: 0, y: 0 };
-          const carrierRetreating = (carrierRaw.x * dir) > 0;
-          if (carrierRetreating) {
+          // 0x2A26..0x2A59 LITERAL (Amateur / Cuartos de Final):
+          // Si el portador corre recto hacia la portería del defensor (carrierRaw.x * dir < 0) -> sale a cerrar al balón (0x29F1; y 0x2AB7 rodea si choca).
+          // Si el portador va en vertical (N/S), quieto o replegando (carrierRaw.x * dir >= 0) -> temporiza 18 px por detrás (lado de portería)!
+          const carrierAdvancingAtGoal = (carrierRaw.x * dir) < 0 && Math.hypot(carrier.vx, carrier.vy) > 4;
+          if (carrierAdvancingAtGoal) {
             tx = b.x;
             ty = b.y;
           } else {
             tx = carrier.x - dir * 18;
             ty = carrier.y;
           }
+          longestFirst = Math.abs(carrierRaw.x) === 0;
         } else {
+          // 0x2A2A: Normal / Pro -> cierra directo al balón (0x29F1)
           tx = b.x;
           ty = b.y;
+          longestFirst = Math.abs(carrierRaw.x) === 0;
         }
       } else {
+        // RAMA B (0x2A5B..0x2AB6): defensor por DETRÁS del portador (superado)
         const behindDist = -goalSideDx;
         if (behindDist < 18) {
-          tx = carrier.x - dir * 18;
-          ty = carrier.y;
+          // 0x2A61 -> 0x2A82..0x2AA4 LITERAL: se adelanta 18 px por la trayectoria del portador para recuperar lado de portería
+          tx = carrierRaw.x !== 0 ? (b.x + carrierRaw.x * 18) : b.x;
+          ty = b.y;
+          longestFirst = Math.abs(b.y - p.y) <= 6;
         } else {
+          // 0x2A63..0x2AB4 LITERAL:
+          // - Delanteros/extremos (slots 4, 5, 6) superados por >= 18 px -> 0x2AA7 (XOR 0x0F: se abren/despegan del balón en vez de acosar por detrás!)
+          // - Centrocampista (slot 3) superado por >= 36 px o paridad par -> 0x2AA7 (también se despega!)
+          // - Solo defensas (slots 1, 2) persiguen por detrás (0x2A79 -> 0x3302 con rodeo 0x330B)!
+          const slot3Peel = (slotNum === 3) && (behindDist >= 36 || ((Math.floor(p.x / 64) & 1) === 0));
+          if (slotNum >= 4 || slot3Peel) {
+            // 0x2AA7..0x2AB4 LITERAL: primero rodeo 0x330B si choca; luego XOR 0x0F (dirección OPUESTA al balón!)
+            if (applyObstacleAvoidance330B(p, spd, dt, 5.2, true)) return;
+            const awayX = p.x + (p.x - b.x);
+            const awayY = p.y + (p.y - b.y);
+            const clampedAwayX = Math.max(CONFIG.goalLeftX(p.y) + 16, Math.min(CONFIG.goalRightX(p.y) - 16, awayX));
+            const clampedAwayY = Math.max(6, Math.min(CONFIG.PITCH_H - 6, awayY));
+            steerAI21(p, clampedAwayX, clampedAwayY, 3.0, 2.0, spd, dt, 5.2, false);
+            return;
+          }
+          // 0x2A79..0x2A80: defensas 1 y 2 persiguen por detrás pero usando 0x3302 (rodeo 0x330B corto de 1 tick si chocan!)
+          if (applyObstacleAvoidance330B(p, spd, dt, 5.2, true, 1)) return;
           tx = b.x;
           ty = b.y;
+          longestFirst = Math.abs(b.y - p.y) <= 6;
         }
       }
     }
     tx = Math.max(CONFIG.goalLeftX(ty) + 16, Math.min(CONFIG.goalRightX(ty) - 16, tx));
     ty = Math.max(6, Math.min(CONFIG.PITCH_H - 6, ty));
+
+    // 0x29D5..0x29EE LITERAL: si está bloqueado en persecución (BIT 3,(IX+12)), invierte eje de aproximación
+    // y tras 24 ticks de bloqueo activa 4 ticks de paso libre (SET 2,(IX+14)) para desatascarse!
+    if (p.blockedByCollision) {
+      longestFirst = !longestFirst;
+      p.aiStalemateTicks = (p.aiStalemateTicks === undefined ? 24 : p.aiStalemateTicks) - dt * playerTickRate;
+      if (p.aiStalemateTicks <= 0) {
+        p.aiKeepTicks = 4;
+        p.aiStalemateTicks = 24;
+      }
+    } else {
+      p.aiStalemateTicks = 24;
+    }
 
     const arrived = Math.abs(tx - p.x) <= 3.0 && Math.abs(ty - p.y) <= 2.0;
 
@@ -4016,7 +4099,7 @@ function updatePlayerAI(p, dt) {
     }
 
     if (!arrived) {
-      steerAI21(p, tx, ty, 3.0, 2.0, spd, dt, 5.2, false);
+      steerAI21(p, tx, ty, 3.0, 2.0, spd, dt, 5.2, longestFirst);
     } else {
       p.vx = 0; p.vy = 0;
       p.dir = vecToDir21(b.x - p.x, b.y - p.y, p.dir);
@@ -4025,15 +4108,23 @@ function updatePlayerAI(p, dt) {
   }
 
   // 3. POSICIONAMIENTO TÁCTICO 100% LITERAL DE MATCH2.PRG (0x326A..0x32BC, tablas 0x6200 DEF / 0x629C ATK / 0x6338 ALT):
-  //    Aplica tanto a la CPU como a los 5 compañeros movidos por IA del equipo humano!
+  //    Aplica tanto a los 5 jugadores sin balón de la CPU como a los 5 compañeros movidos por IA del equipo humano!
+  const stagMul = (state.collisionMode === "physical" && p.staggerTimer > 0) ? 0.35 : 1.0;
+  const spd = CONFIG.PLAYER_SPEED * diffSpeed * stagMul;
+
+  // 0x3270 LITERAL: CALL 0x330B; RET NZ -> los compañeros y jugadores en formación SIEMPRE rodean ±45° al chocar con alguien!
+  if (applyObstacleAvoidance330B(p, spd, dt, 4.8, true)) {
+    return;
+  }
+
   p.aiRetargetTimer = (p.aiRetargetTimer || 0) - dt;
   p.aiFaceTimer = (p.aiFaceTimer || 0) - dt;
 
-  // 0x31C3: la fase ofensiva/defensiva de la formación cambia con posesión estable (evita giros bruscos por cada rebote!)
+  // 0x31C3: fase ofensiva/defensiva de la formación (actualizada en cada tick como 0x3274..0x32B5, 60 ms)
   const stableAtkTeam = b.owner ? b.owner.team : (state.zoneAttackTeam !== undefined ? state.zoneAttackTeam : state.lastTouchTeam);
   const teamAttacking = (stableAtkTeam === p.team);
   if (p.aiRetargetTimer <= 0 || p.aiTargetX === undefined || p.lastTeamAttacking !== teamAttacking) {
-    p.aiRetargetTimer = 0.26;
+    p.aiRetargetTimer = 0.06;
     p.lastTeamAttacking = teamAttacking;
     const slot = (p.id % 7) - 1;
     const zonePt = b.owner ? { x: b.x, y: b.y } : pred.p2;
@@ -4043,11 +4134,10 @@ function updatePlayerAI(p, dt) {
   }
 
   const wasMoving = Math.hypot(p.vx, p.vy) > 4;
-  const deadX = wasMoving ? 6 : 12;
-  const deadY = wasMoving ? 3 : 6;
-  const stagMul = (state.collisionMode === "physical" && p.staggerTimer > 0) ? 0.35 : 1.0;
-  const spd = CONFIG.PLAYER_SPEED * diffSpeed * stagMul;
-  const moved = steerAI21(p, p.aiTargetX, p.aiTargetY, deadX, deadY, spd, dt, 4.8, true);
+  const deadX = wasMoving ? 4 : 8;
+  const deadY = wasMoving ? 2 : 4;
+  // 0x32B5 LITERAL: llama a 0x335E con Carry = 0 (aproximación directa en 8 direcciones, desmarques limpios y rápidos!)
+  const moved = steerAI21(p, p.aiTargetX, p.aiTargetY, deadX, deadY, spd, dt, 4.8, false);
   if (!moved) {
     p.animTime = 0;
     if (p.aiFaceTimer <= 0 && cheb21(p.x, p.y, b.x, b.y) > 12) {
@@ -4063,6 +4153,7 @@ function updatePlayerAI(p, dt) {
 function resolvePlayerCollisions() {
   const b = state.ball;
   const minDist = CONFIG.PLAYER_BODY_RADIUS * 2;
+  for (const pl of state.players) pl.blockedByCollision = false;
 
   if (state.collisionMode === "physical") {
     for (let i = 0; i < state.players.length; i++) {
@@ -4112,18 +4203,21 @@ function resolvePlayerCollisions() {
           }
         }
 
-        // 2. Cancelar componente de velocidad entrante
+        // 2. Cancelar componente de velocidad entrante y marcar BIT 3,(IX+12) para rodeo 0x330B
         const aInto = a.vx * nx + a.vy * ny;
+        if (aInto > 2) a.blockedByCollision = true;
         if (aInto > 0) { a.vx -= aInto * nx; a.vy -= aInto * ny; }
         const cInto = -(c.vx * nx + c.vy * ny);
+        if (cInto > 2) c.blockedByCollision = true;
         if (cInto > 0) { c.vx += cInto * nx; c.vy += cInto * ny; }
 
-        // 3. Empujón físico hombro con hombro + stagger + disputa física del balón
+        // 3. Empujón físico hombro con hombro + stagger + disputa física del balón (suavizado en Amateur)
         const relN = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny;
         const closing = Math.max(0, aInto) + Math.max(0, cInto) + Math.max(0, -relN);
 
         if (closing > 8) {
-          const shove = Math.min(82, closing * 0.90);
+          const shoveScale = (!isTeamHuman(a.team) || !isTeamHuman(c.team)) && state.difficulty === 0 ? 0.45 : 0.90;
+          const shove = Math.min(82 * (shoveScale / 0.90), closing * shoveScale);
           a.impX -= nx * shove * (cForce / totalForce);
           a.impY -= ny * shove * (cForce / totalForce);
           c.impX += nx * shove * (aForce / totalForce);
@@ -4202,10 +4296,12 @@ function resolvePlayerCollisions() {
       c.x += nx * overlap * 0.5;
       c.y += ny * overlap * 0.25;
 
-      // 2. Bloqueo sólido puro: anula la componente de velocidad entrante (sin stagger ni impulso!)
+      // 2. Bloqueo sólido puro (0x2465..0x2478): anula velocidad entrante y marca BIT 3,(IX+12) para rodeo 0x330B (sin stagger ni empuje!)
       const aInto = a.vx * nx + a.vy * ny;
+      if (aInto > 2) a.blockedByCollision = true;
       if (aInto > 0) { a.vx -= aInto * nx; a.vy -= aInto * ny; }
       const cInto = -(c.vx * nx + c.vy * ny);
+      if (cInto > 2) c.blockedByCollision = true;
       if (cInto > 0) { c.vx += cInto * nx; c.vy += cInto * ny; }
 
       // 3. Traspaso deliberado a compañero si el balón está físicamente en sus pies y se camina hacia él
@@ -6554,7 +6650,7 @@ const DEFAULT_MENU_PREFS = {
   camera: "smooth",
   tactic1: "0",
   tactic2: "0",
-  collision: "physical",
+  collision: "cpc",
 };
 
 const HOST_CONTROLLED_SELECTS = [
@@ -6632,9 +6728,10 @@ function saveMenuPrefs() {
       camera: selCamera ? selCamera.value : "smooth",
       tactic1: selTactic1 ? selTactic1.value : "0",
       tactic2: selTactic2 ? selTactic2.value : "0",
-      collision: selCollision ? selCollision.value : "physical",
+      collision: selCollision ? selCollision.value : "cpc",
       timeVersion: 2,
       speedVersion: 2,
+      collisionVersion: 2,
     };
     localStorage.setItem(MENU_PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch (_) {}
@@ -6682,7 +6779,9 @@ function loadMenuPrefs(preserveMode = false) {
     if (selCamera && saved.camera !== undefined && selCamera.querySelector(`option[value="${saved.camera}"]`)) selCamera.value = saved.camera;
     if (selTactic1 && saved.tactic1 !== undefined && selTactic1.querySelector(`option[value="${saved.tactic1}"]`)) selTactic1.value = saved.tactic1;
     if (selTactic2 && saved.tactic2 !== undefined && selTactic2.querySelector(`option[value="${saved.tactic2}"]`)) selTactic2.value = saved.tactic2;
-    if (selCollision && saved.collision !== undefined && selCollision.querySelector(`option[value="${saved.collision}"]`)) selCollision.value = saved.collision;
+    // Migración única al bloqueo rígido CPC 1:1 (MATCH2.PRG 0x2430..0x2478: sin empujones ni stagger artificiales)
+    const savedCollision = (!saved.collisionVersion && saved.collision === "physical") ? "cpc" : saved.collision;
+    if (selCollision && savedCollision !== undefined && selCollision.querySelector(`option[value="${savedCollision}"]`)) selCollision.value = savedCollision;
   } catch (_) {}
   if (preserveMode && selMode) selMode.value = prevMode;
 }
@@ -6969,7 +7068,7 @@ function syncFromMenu(save = true) {
   state.cameraMode = selCamera ? selCamera.value : "smooth";
   state.teamTactic[0] = selTactic1 ? Number(selTactic1.value) : 0;
   state.teamTactic[1] = selTactic2 ? Number(selTactic2.value) : 0;
-  state.collisionMode = selCollision ? selCollision.value : "physical";
+  state.collisionMode = selCollision ? selCollision.value : "cpc";
   setPalette(selPalette.value);
   updateSpeedButton();
   if (save) saveMenuPrefs();
