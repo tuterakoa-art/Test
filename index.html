@@ -189,9 +189,11 @@
     align-items: center; justify-content: center; text-align: center;
     touch-action: none; text-transform: uppercase;
   }
-  .tbtn.kick { background: #a40000; width: 92px; height: 92px; }
+  .tbtn.kick { background: #a40000; width: 88px; height: 88px; font-size: 11px; }
+  .tbtn.slide { background: #1d4ed8; width: 76px; height: 76px; font-size: 10px; }
   .tbtn.pressed { transform: scale(0.92); background: #ff0000; }
-  .tbtn small { font-size: 9px; color: #ffff00; font-weight: 800; }
+  .tbtn.slide.pressed { transform: scale(0.92); background: #3b82f6; }
+  .tbtn small { font-size: 8px; color: #ffff00; font-weight: 800; }
 
   @media (max-width: 600px) {
     #topbar { padding: 4px 6px; }
@@ -254,10 +256,15 @@
       border-color: rgba(255,255,255,0.65);
     }
     #touch-layer .tbtn.kick {
-      width: 84px; height: 84px;
+      width: 82px; height: 82px;
       background: rgba(164, 0, 0, 0.62);
     }
+    #touch-layer .tbtn.slide {
+      width: 70px; height: 70px;
+      background: rgba(29, 78, 216, 0.62);
+    }
     #touch-layer .tbtn.pressed { opacity: 0.92; background: rgba(255, 0, 0, 0.82); }
+    #touch-layer .tbtn.slide.pressed { opacity: 0.92; background: rgba(59, 130, 246, 0.85); }
     #overlay { padding: 6px; }
     .panel { max-width: 480px; padding: 8px 12px; }
     .panel h1 { font-size: 16px; }
@@ -318,12 +325,17 @@
     border-color: rgba(255,255,255,0.68);
   }
   body.maximized #touch-layer .tbtn.kick {
-    width: 86px; height: 86px;
+    width: 84px; height: 84px;
     background: rgba(164, 0, 0, 0.65);
   }
+  body.maximized #touch-layer .tbtn.slide {
+    width: 72px; height: 72px;
+    background: rgba(29, 78, 216, 0.65);
+  }
   body.maximized #touch-layer .tbtn.pressed { opacity: 0.94; background: rgba(255, 0, 0, 0.85); }
+  body.maximized #touch-layer .tbtn.slide.pressed { opacity: 0.94; background: rgba(59, 130, 246, 0.88); }
 </style>
-<script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
+</head>
 <body>
 <div id="app">
   <div id="topbar">
@@ -553,7 +565,8 @@
       <div class="joy-knob" id="joy-knob"></div>
     </div>
     <div class="touch-buttons">
-      <button class="tbtn kick" id="tbtn-kick" style="width:94px;height:94px;font-size:12px;">DISPARO<small>SALTO / TACÓN</small></button>
+      <button class="tbtn slide" id="tbtn-slide">SEGADA<small>ROBAR / REGATE</small></button>
+      <button class="tbtn kick" id="tbtn-kick">DISPARO<small>SALTO / CHILENA</small></button>
     </div>
   </div>
 </div>
@@ -1022,25 +1035,957 @@ const RITMAN = {
 };
 
 /* ============================================================================
- * 1C. MÓDULO DE JUGADAS ESPECIALES (EXTENSIBLE: chilenas, regates, sombreros...)
- *     Añade aquí nuevos movimientos sin tocar el núcleo físico de Jon Ritman.
+ * 1C. MÓDULO DE JUGADAS ESPECIALES — 7 REGATES + SEGADA + CHILENA + FALTAS:
+ *     - Botón 1 (DISPARO / SALTO):
+ *         * Con balón: disparo instantáneo con Kickometer global + fireLatch voleas.
+ *         * Sin balón: salto clásico o LA CHILENA si el balón viene alto de espaldas a portería.
+ *     - Botón 2 (SEGADA / REGATE — X / N / botón azul móvil):
+ *         * Sin balón: SEGADA a ras de césped (si derriba a un rival sin balón -> FALTA y tarjetas!).
+ *         * Con balón (manteniendo pulsado):
+ *             - 1× ADELANTE:  AUTOPASE LARGO / CAÑO
+ *             - 2× ADELANTE:  LA BICICLETA
+ *             - 1× LADO:      LA RULETA MARSELLESA 360°
+ *             - 2× LADO:      LA CROQUETA
+ *             - 1× ATRÁS:     EL SOMBRERO 3D
+ *             - 2× ATRÁS:     RECORTE HACIA ATRÁS / AMAGO 180°
+ *             - GIRO 360°:    LA ELÁSTICA DE RONALDINHO
  * ============================================================================ */
 const SPECIAL_MOVES = {
   /**
-   * Hook ejecutado justo antes de un disparo.
-   * Permite interceptar o modificar (por ejemplo: chilena en el aire, tiro con efecto...).
-   * Devuelve true si la jugada especial gestionó el disparo por completo.
+   * Clasifica el vector del joystick/teclado proyectándolo sobre el eje frontal y lateral
+   * del jugador, con zona muerta + histéresis y filtro de diagonales accidentales para móvil:
+   * - Solo registra un toque claro cuando el joystick supera 0.42 (en teclado siempre es 1.0).
+   * - Si el pulgar se desvía en diagonal (~45°), lo IGNORA sin romper el contador de doble toque!
    */
+  classifyStick(dx, dy, facingDir, wasActive) {
+    const mag = Math.hypot(dx, dy);
+    // Histéresis para joystick móvil: entra en >= 0.42, suelta en < 0.26
+    const thresh = wasActive ? 0.26 : 0.42;
+    if (mag < thresh) return { kind: "none", sign: 0 };
+
+    const f = dirToVec(facingDir);
+    const perpX = -f.y, perpY = f.x;
+    const fwdDot = dx * f.x + dy * f.y;
+    const sideDot = dx * perpX + dy * perpY;
+    const absF = Math.abs(fwdDot);
+    const absS = Math.abs(sideDot);
+
+    // Filtro de diagonales sin querer: exige un eje claramente dominante (> 1.18×)
+    if (absF >= absS * 1.18) {
+      return { kind: fwdDot > 0 ? "fwd" : "back", sign: 0 };
+    }
+    if (absS >= absF * 1.18) {
+      return { kind: "side", sign: sideDot >= 0 ? 1 : -1 };
+    }
+    // Zona intermedia (~45° diagonal accidental): ignorar sin resetear los toques!
+    return { kind: "diag_ignore", sign: 0 };
+  },
+
+  /**
+   * Gestiona Disparo/Salto/Chilena (botón 1, 100% instantáneo al pulsar) y Segada/7 Regates (botón 2):
+   * - Botón DISPARO:
+   *     * Con balón: dispara al instante con el valor exacto del Kickometer global (100% original + fireLatch).
+   *     * Sin balón: hace LA CHILENA si el balón viene alto de espaldas a portería, o salta al instante.
+   * - Botón SEGADA / REGATE:
+   *     * Sin balón: ejecuta SEGADA a ras de césped para robar.
+   *     * Con balón (manteniendo pulsado): ejecuta cualquiera de los 7 regates.
+   */
+  handleHumanKickAndDribble(p, inp, hasBall, isMoving, dt) {
+    if (p.slideTimer > 0 || p.chilenaTimer > 0 || p.fallenTimer > 0) return;
+
+    // 1. BOTÓN DISPARO / SALTO / CHILENA (100% instantáneo al pulsar + latch 0x1D56 de v6.59!)
+    if (hasBall && !(p.dribbleTimer > 0)) {
+      if (inp.kickEdge || p.fireLatch) {
+        const aim = isMoving ? { x: inp.dx, y: inp.dy } : dirToVec(p.dir);
+        const kv = (p.latchedKickVal !== null && p.latchedKickVal !== undefined) ? p.latchedKickVal : state.kickVal;
+        executeKick(p, kv, aim.x, aim.y, null, isMoving || p.z > 0);
+        p.dribbleHoldActive = false;
+        return;
+      }
+    } else if (!hasBall && inp.kickEdge && p.z === 0 && !p.jumpPhase) {
+      if (this.canChilena(p)) {
+        this.startChilena(p, inp);
+        return;
+      }
+      const b = state.ball;
+      // 0x1DF4..0x1E23: solo salta cuando el balón está en el aire y cerca (evita saltar sobre balones rasos al chutar al primer toque!)
+      const ballHighNear = b && b.z >= 8.0 && Math.abs(b.x - p.x) < 72 && Math.abs(b.y - p.y) < 36;
+      if (ballHighNear) {
+        p.jumpPhase = 1;
+        p.z = 0.5;
+        if (isMoving) {
+          p.jumpVx = inp.dx * CONFIG.PLAYER_SPEED;
+          p.jumpVy = inp.dy * CONFIG.PLAYER_SPEED;
+          p.dir = vecToDir(inp.dx, inp.dy, p.dir);
+        } else {
+          p.jumpVx = 0;
+          p.jumpVy = 0;
+        }
+        p.lungeTimer = 0.22;
+        AUDIO.jump();
+        return;
+      }
+    }
+
+    // 2. BOTÓN SEGADA (sin balón) / INICIO DE REGATE (manteniendo pulsado con balón)
+    if (inp.slideEdge) {
+      if (!hasBall && p.z === 0 && (p.slideCooldown || 0) <= 0 && !(p.staggerTimer > 0)) {
+        this.startSlideTackle(p, inp, isMoving);
+        return;
+      }
+      if (hasBall && p.z <= 2 && !(p.dribbleTimer > 0)) {
+        p.dribbleHoldActive = true;
+        p.dribbleAimDir = p.dir;
+        p.dribbleFwdTaps = 0;
+        p.dribbleFwdDelay = 0;
+        p.dribbleSideTaps = 0;
+        p.dribbleSideSign = 0;
+        p.dribbleSideDelay = 0;
+        p.dribbleBackTaps = 0;
+        p.dribbleTapWindow = 0;
+        p.dribbleBackDelay = 0;
+        p.spinMask = 0;
+        p.spinTimer = 0;
+        p.spinCount = 0;
+        p.spinLastQuad = -1;
+        const cls = this.classifyStick(inp.dx, inp.dy, p.dribbleAimDir, false);
+        p.dribblePrevKind = cls.kind === "diag_ignore" ? "none" : cls.kind;
+        return;
+      }
+    }
+
+    // 3. Mientras se mantiene pulsado SEGADA/REGATE con balón
+    if (inp.slide && p.dribbleHoldActive) {
+      if (!hasBall) {
+        p.dribbleHoldActive = false;
+        p.dribbleFwdTaps = 0;
+        p.dribbleFwdDelay = 0;
+        p.dribbleSideTaps = 0;
+        p.dribbleSideDelay = 0;
+        p.dribbleBackTaps = 0;
+        p.dribbleBackDelay = 0;
+        p.spinMask = 0;
+        p.spinCount = 0;
+        return;
+      }
+      if (p.dribbleTapWindow > 0) {
+        p.dribbleTapWindow -= dt;
+        if (p.dribbleTapWindow <= 0) {
+          p.dribbleFwdTaps = 0;
+          p.dribbleSideTaps = 0;
+          p.dribbleBackTaps = 0;
+        }
+      }
+
+      // Detector GENEROSO de giro 360° (stick móvil o 4 teclas direccionales en < 1.05 s) -> ¡LA ELÁSTICA!
+      if (p.spinTimer > 0) {
+        p.spinTimer -= dt;
+        if (p.spinTimer <= 0) {
+          p.spinMask = 0;
+          p.spinCount = 0;
+          p.spinLastQuad = -1;
+        }
+      }
+      const mag = Math.hypot(inp.dx, inp.dy);
+      if (mag >= 0.35 && (p.dribbleCooldown || 0) <= 0) {
+        let quad = -1;
+        if (Math.abs(inp.dx) >= Math.abs(inp.dy)) quad = inp.dx > 0 ? 0 : 2;
+        else quad = inp.dy > 0 ? 1 : 3;
+        if (quad !== p.spinLastQuad) {
+          p.spinLastQuad = quad;
+          const bit = 1 << quad;
+          if (!(p.spinMask & bit)) {
+            p.spinMask |= bit;
+            p.spinCount = (p.spinCount || 0) + 1;
+          }
+          p.spinTimer = 1.05;
+          if (p.spinCount >= 2) {
+            p.dribbleFwdDelay = 0;
+            p.dribbleSideDelay = 0;
+            p.dribbleBackDelay = 0;
+          }
+          if (p.spinMask === 0b1111) {
+            p.dribbleHoldActive = false;
+            p.spinMask = 0;
+            p.spinCount = 0;
+            p.dribbleFwdTaps = 0;
+            p.dribbleSideTaps = 0;
+            p.dribbleBackTaps = 0;
+            this.startElastica(p);
+            return;
+          }
+        }
+      }
+
+      // Si hubo 1 toque adelante y pasan 0.28 s sin 2º toque -> ¡AUTOPASE LARGO / CAÑO!
+      if (p.dribbleFwdDelay > 0) {
+        p.dribbleFwdDelay -= dt;
+        if (p.dribbleFwdDelay <= 0 && p.dribbleFwdTaps === 1 && (p.dribbleCooldown || 0) <= 0) {
+          p.dribbleHoldActive = false;
+          p.dribbleFwdTaps = 0;
+          this.startAutopase(p);
+          return;
+        }
+      }
+
+      // Si hubo 1 toque lateral y pasan 0.28 s sin 2º toque -> ¡LA RULETA MARSELLESA 360°!
+      if (p.dribbleSideDelay > 0) {
+        p.dribbleSideDelay -= dt;
+        if (p.dribbleSideDelay <= 0 && p.dribbleSideTaps === 1 && (p.dribbleCooldown || 0) <= 0) {
+          p.dribbleHoldActive = false;
+          p.dribbleSideTaps = 0;
+          this.startRuleta(p, p.dribbleSideSign || 1);
+          return;
+        }
+      }
+
+      // Si hubo 1 toque atrás y pasan 0.28 s sin 2º toque -> ¡EL SOMBRERO!
+      if (p.dribbleBackDelay > 0) {
+        p.dribbleBackDelay -= dt;
+        if (p.dribbleBackDelay <= 0 && p.dribbleBackTaps === 1 && (p.dribbleCooldown || 0) <= 0) {
+          p.dribbleHoldActive = false;
+          p.dribbleBackTaps = 0;
+          this.startSombrero(p);
+          return;
+        }
+      }
+
+      const wasActive = p.dribblePrevKind && p.dribblePrevKind !== "none";
+      const cls = this.classifyStick(inp.dx, inp.dy, p.dribbleAimDir, wasActive);
+      if (cls.kind === "diag_ignore") return;
+
+      const changedTo = (cls.kind !== "none" && cls.kind !== p.dribblePrevKind);
+
+      if (changedTo && (p.dribbleCooldown || 0) <= 0) {
+        if (cls.kind === "side") {
+          p.dribbleFwdTaps = 0;
+          p.dribbleFwdDelay = 0;
+          p.dribbleBackTaps = 0;
+          p.dribbleBackDelay = 0;
+          if (p.dribbleSideSign === cls.sign) p.dribbleSideTaps = (p.dribbleSideTaps || 0) + 1;
+          else { p.dribbleSideSign = cls.sign; p.dribbleSideTaps = 1; }
+          p.dribbleTapWindow = 0.62;
+          if (p.dribbleSideTaps >= 2) {
+            p.dribbleHoldActive = false;
+            p.dribbleSideTaps = 0;
+            p.dribbleSideDelay = 0;
+            this.startCroqueta(p, cls.sign);
+            return;
+          } else if (p.spinCount < 2) {
+            p.dribbleSideDelay = 0.28;
+          }
+        }
+        if (cls.kind === "fwd") {
+          p.dribbleSideTaps = 0;
+          p.dribbleSideDelay = 0;
+          p.dribbleBackTaps = 0;
+          p.dribbleBackDelay = 0;
+          p.dribbleFwdTaps = (p.dribbleFwdTaps || 0) + 1;
+          p.dribbleTapWindow = 0.62;
+          if (p.dribbleFwdTaps >= 2) {
+            p.dribbleHoldActive = false;
+            p.dribbleFwdTaps = 0;
+            p.dribbleFwdDelay = 0;
+            this.startBicicleta(p);
+            return;
+          } else if (p.spinCount < 2) {
+            p.dribbleFwdDelay = 0.28;
+          }
+        }
+        if (cls.kind === "back") {
+          p.dribbleFwdTaps = 0;
+          p.dribbleFwdDelay = 0;
+          p.dribbleSideTaps = 0;
+          p.dribbleSideDelay = 0;
+          p.dribbleBackTaps = (p.dribbleBackTaps || 0) + 1;
+          p.dribbleTapWindow = 0.58;
+          if (p.dribbleBackTaps >= 2) {
+            p.dribbleHoldActive = false;
+            p.dribbleBackTaps = 0;
+            p.dribbleBackDelay = 0;
+            this.startRecorteAtras(p);
+            return;
+          } else if (p.spinCount < 2) {
+            p.dribbleBackDelay = 0.28;
+          }
+        }
+      }
+      p.dribblePrevKind = cls.kind;
+      return;
+    }
+
+    // 4. Al soltar SEGADA/REGATE: si había un 1× pendiente, lo ejecuta al instante!
+    if (inp.slideRelease && p.dribbleHoldActive) {
+      if (p.dribbleFwdTaps === 1 && p.spinCount < 2 && hasBall && (p.dribbleCooldown || 0) <= 0) {
+        p.dribbleHoldActive = false;
+        p.dribbleFwdTaps = 0;
+        p.dribbleFwdDelay = 0;
+        this.startAutopase(p);
+        return;
+      }
+      if (p.dribbleSideTaps === 1 && p.spinCount < 2 && hasBall && (p.dribbleCooldown || 0) <= 0) {
+        p.dribbleHoldActive = false;
+        p.dribbleSideTaps = 0;
+        p.dribbleSideDelay = 0;
+        this.startRuleta(p, p.dribbleSideSign || 1);
+        return;
+      }
+      if (p.dribbleBackTaps === 1 && p.spinCount < 2 && hasBall && (p.dribbleCooldown || 0) <= 0) {
+        p.dribbleHoldActive = false;
+        p.dribbleBackTaps = 0;
+        p.dribbleBackDelay = 0;
+        this.startSombrero(p);
+        return;
+      }
+      p.dribbleHoldActive = false;
+      p.dribbleFwdTaps = 0;
+      p.dribbleFwdDelay = 0;
+      p.dribbleSideTaps = 0;
+      p.dribbleSideDelay = 0;
+      p.dribbleBackTaps = 0;
+      p.dribbleBackDelay = 0;
+      p.spinMask = 0;
+      p.spinCount = 0;
+    }
+  },
+
+  /* ========================================================================
+   * REGATE 1: LA BICICLETA (2× adelante) — Finta + quiebro al lado libre
+   * ======================================================================== */
+  startBicicleta(p) {
+    p.dribbleType = "bicicleta";
+    p.dribbleDuration = 0.62;
+    p.dribbleTimer = 0.62;
+    p.dribbleCooldown = 1.05;
+    p.dribbleInvuln = 0.62;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.animTime = 0;
+
+    const f = dirToVec(p.dribbleDir);
+    const perpX = -f.y, perpY = f.x;
+    let nearestOpp = null, nearestDist = 48;
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      const d = Math.hypot(opp.x - p.x, opp.y - p.y);
+      if (d < nearestDist) { nearestDist = d; nearestOpp = opp; }
+    }
+
+    let cutSign = (p.y < CONFIG.PITCH_H * 0.5) ? 1 : -1;
+    if (nearestOpp) {
+      const rx = nearestOpp.x - p.x, ry = nearestOpp.y - p.y;
+      const oppSide = rx * perpX + ry * perpY;
+      cutSign = oppSide >= 0 ? -1 : 1;
+      if ((p.y + perpY * cutSign * 18) < 8 || (p.y + perpY * cutSign * 18) > CONFIG.PITCH_H - 8) {
+        cutSign = -cutSign;
+      }
+      nearestOpp.staggerTimer = Math.max(nearestOpp.staggerTimer || 0, 0.72);
+      nearestOpp.impX += perpX * (-cutSign) * 56 - f.x * 22;
+      nearestOpp.impY += perpY * (-cutSign) * 34 - f.y * 14;
+    }
+    p.dribbleCutSign = cutSign;
+
+    for (const opp of state.players) {
+      if (opp === nearestOpp || opp.team === p.team || opp.role === "GK") continue;
+      if (Math.hypot(opp.x - p.x, opp.y - p.y) < 34) {
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.45);
+      }
+    }
+    AUDIO.jump();
+  },
+
+  /* ========================================================================
+   * REGATE 2: LA CROQUETA (2× perpendicular) — Recorte eléctrico hacia ese lado
+   * ======================================================================== */
+  startCroqueta(p, sideSign) {
+    p.dribbleType = "croqueta";
+    p.dribbleDuration = 0.40;
+    p.dribbleTimer = 0.40;
+    p.dribbleCooldown = 0.85;
+    p.dribbleInvuln = 0.44;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.dribbleCutSign = sideSign || 1;
+    p.animTime = 0;
+
+    const f = dirToVec(p.dribbleDir);
+    const perpX = -f.y, perpY = f.x;
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      if (Math.hypot(opp.x - p.x, opp.y - p.y) < 46) {
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.68);
+        opp.impX += perpX * (-p.dribbleCutSign) * 52 + f.x * 18;
+        opp.impY += perpY * (-p.dribbleCutSign) * 32 + f.y * 10;
+      }
+    }
+    AUDIO.bounce();
+  },
+
+  /* ========================================================================
+   * REGATE 3: EL SOMBRERO (1× atrás) — Vaselina 3D por encima del defensa
+   * ======================================================================== */
+  startSombrero(p) {
+    p.dribbleType = "sombrero";
+    p.dribbleDuration = 0.58;
+    p.dribbleTimer = 0.58;
+    p.dribbleCooldown = 1.25;
+    p.dribbleInvuln = 0.58;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.sombreroLanded = false;
+    p.animTime = 0;
+
+    const f = dirToVec(p.dribbleDir);
+    const perpX = -f.y, perpY = f.x;
+    let cutSign = (p.y < CONFIG.PITCH_H * 0.5) ? 1 : -1;
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      const d = Math.hypot(opp.x - p.x, opp.y - p.y);
+      if (d < 50) {
+        const oppSide = (opp.x - p.x) * perpX + (opp.y - p.y) * perpY;
+        cutSign = oppSide >= 0 ? -1 : 1;
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.80);
+        opp.impX -= f.x * 26;
+        opp.impY -= f.y * 14;
+      }
+    }
+    p.dribbleCutSign = cutSign;
+    AUDIO.kick(0.25);
+  },
+
+  /* ========================================================================
+   * REGATE 4: RECORTE HACIA ATRÁS / AMAGO DE TIRO (2× atrás, estilo Cruyff)
+   *           Frena en seco amagando el chut, deja pasar de largo al defensa
+   *           y gira 180° saliendo explosivo en dirección contraria!
+   * ======================================================================== */
+  startRecorteAtras(p) {
+    p.dribbleType = "recorte";
+    p.dribbleDuration = 0.48;
+    p.dribbleTimer = 0.48;
+    p.dribbleCooldown = 0.95;
+    p.dribbleInvuln = 0.50;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.dribbleCutSign = 1;
+    p.animTime = 0;
+
+    // Los defensas que te perseguían/encimaban se pasan de largo en tu dirección anterior!
+    const f = dirToVec(p.dribbleDir);
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      if (Math.hypot(opp.x - p.x, opp.y - p.y) < 52) {
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.85);
+        opp.impX += f.x * 78;
+        opp.impY += f.y * 46;
+      }
+    }
+    AUDIO.backheel();
+  },
+
+  /* ========================================================================
+   * REGATE 5: LA RULETA MARSELLESA 360° (Atrás -> Adelante, estilo Zidane)
+   * ======================================================================== */
+  startRuleta(p, sideSign) {
+    p.dribbleType = "ruleta";
+    p.dribbleDuration = 0.64;
+    p.dribbleTimer = 0.64;
+    p.dribbleCooldown = 1.20;
+    p.dribbleInvuln = 0.64;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.dribbleCutSign = sideSign || ((p.y < CONFIG.PITCH_H * 0.5) ? 1 : -1);
+    p.animTime = 0;
+
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      const dx = opp.x - p.x, dy = opp.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 46 && d > 0.1) {
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.78);
+        opp.impX += (dx / d) * 58;
+        opp.impY += (dy / d) * 34;
+      }
+    }
+    AUDIO.backheel();
+  },
+
+  /* ========================================================================
+   * REGATE 6: AUTOPASE LARGO / CAÑO (1× adelante) — Toque largo + sprint 1.82×
+   * ======================================================================== */
+  startAutopase(p) {
+    p.dribbleType = "autopase";
+    p.dribbleDuration = 0.44;
+    p.dribbleTimer = 0.44;
+    p.dribbleCooldown = 0.95;
+    p.dribbleInvuln = 0.46;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.animTime = 0;
+
+    const f = dirToVec(p.dribbleDir);
+    const perpX = -f.y, perpY = f.x;
+    let cutSign = (p.y < CONFIG.PITCH_H * 0.5) ? 1 : -1;
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      const d = Math.hypot(opp.x - p.x, opp.y - p.y);
+      if (d < 50) {
+        const oppSide = (opp.x - p.x) * perpX + (opp.y - p.y) * perpY;
+        cutSign = oppSide >= 0 ? -1 : 1;
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.72);
+        opp.impX -= f.x * 24;
+        opp.impY -= f.y * 12;
+      }
+    }
+    p.dribbleCutSign = cutSign;
+    AUDIO.kick(0.35);
+  },
+
+  /* ========================================================================
+   * REGATE 7: LA ELÁSTICA DE RONALDINHO (Giro 360° del stick / teclas)
+   *           Latigazo exterior hacia un lado + cambio fulgurante con el
+   *           interior al lado contrario rompiendo al defensa en seco!
+   * ======================================================================== */
+  startElastica(p) {
+    p.dribbleType = "elastica";
+    p.dribbleDuration = 0.50;
+    p.dribbleTimer = 0.50;
+    p.dribbleCooldown = 1.15;
+    p.dribbleInvuln = 0.54;
+    p.dribbleDir = p.dribbleAimDir !== undefined ? p.dribbleAimDir : p.dir;
+    p.dir = p.dribbleDir;
+    p.elasticaSnapped = false;
+    p.animTime = 0;
+
+    const f = dirToVec(p.dribbleDir);
+    const perpX = -f.y, perpY = f.x;
+    let fakeSign = (p.y < CONFIG.PITCH_H * 0.5) ? -1 : 1; // Finta hacia fuera y rompe hacia el centro!
+    for (const opp of state.players) {
+      if (opp.team === p.team || opp.role === "GK") continue;
+      const d = Math.hypot(opp.x - p.x, opp.y - p.y);
+      if (d < 54) {
+        const oppSide = (opp.x - p.x) * perpX + (opp.y - p.y) * perpY;
+        fakeSign = oppSide >= 0 ? 1 : -1;
+        // El defensa se traga por completo el amago exterior y se lanza vendido!
+        opp.staggerTimer = Math.max(opp.staggerTimer || 0, 0.95);
+        opp.impX += perpX * fakeSign * 68 - f.x * 16;
+        opp.impY += perpY * fakeSign * 42 - f.y * 10;
+      }
+    }
+    // cutSign guarda el lado de la FINTA exterior (+fakeSign); la salida explosiva va hacia -fakeSign!
+    p.dribbleCutSign = fakeSign;
+    AUDIO.bounce();
+  },
+
+  /* ========================================================================
+   * SEGADA / ENTRADA A RAS DE CÉSPED (Botón dedicado: X / N / SEGADA móvil)
+   *   - Deslizamiento rápido (1.68×) con alcance extendido (14.5 px) para robar
+   *     el balón limpio al rival o despejar balones sueltos a ras de suelo (z <= 8.5).
+   *   - Counterplay natural: El Sombrero (z = 25 px) salta por encima de la segada!
+   * ======================================================================== */
+  startSlideTackle(p, inp, isMoving) {
+    if (isMoving) p.dir = vecToDir(inp.dx, inp.dy, p.dir);
+    p.slideDir = p.dir;
+    p.slideDuration = 0.44;
+    p.slideTimer = 0.44;
+    p.slideCooldown = 0.90;
+    p.slideHit = false;
+    p.kickHoldPending = false;
+    AUDIO.jump();
+  },
+
+  /* ========================================================================
+   * LA CHILENA (Botón de Salto/Disparo sin balón cuando el balón viene alto
+   *             y estás de espaldas a la portería rival)
+   * ======================================================================== */
+  canChilena(p) {
+    const b = state.ball;
+    if (!b || b.owner) return false;
+    if (b.z < 7 || b.z > 36) return false;
+    if (Math.hypot(b.x - p.x, b.y - p.y) > 36) return false;
+    const attackDir = getAttackDir(p.team);
+    const f = dirToVec(p.dir);
+    // De espaldas a la portería rival (mirando hacia el lado contrario)
+    return (f.x * attackDir) < -0.25;
+  },
+
+  startChilena(p, inp) {
+    p.chilenaDuration = 0.56;
+    p.chilenaTimer = 0.56;
+    p.chilenaHit = false;
+    p.chilenaAimY = (inp && inp.dy) ? inp.dy : 0;
+    p.vx = 0;
+    p.vy = 0;
+    p.animTime = 0;
+    p.kickHoldPending = false;
+    AUDIO.jump();
+  },
+
   onBeforeKick(player, level, isMoving, aimX, aimY) {
-    // Ejemplo futuro: si (player.z > 10 && level === 0) -> ejecutar chilena!
     return false;
   },
 
   /**
-   * Hook por fotograma para jugadas de regate / finta en el futuro.
+   * Posición 3D exacta del balón bajo los pies durante cada uno de los 7 regates.
    */
-  onPlayerTick(player, dt) {
-    // Espacio reservado para regates, bicicletas, sprint o entradas especiales.
+  getBallOffset(o) {
+    const f = dirToVec(o.dir);
+    const perpX = -f.y, perpY = f.x;
+    const dur = o.dribbleDuration || 0.60;
+    const prog = Math.max(0, Math.min(1, 1 - o.dribbleTimer / dur));
+    const cutSign = o.dribbleCutSign || 1;
+
+    if (o.dribbleType === "bicicleta") {
+      const distX = prog < 0.62 ? 5.2 : 10.5;
+      const distY = prog < 0.62 ? 3.2 : 6.2;
+      return { dx: f.x * distX, dy: f.y * distY, dz: 0 };
+    }
+    if (o.dribbleType === "croqueta") {
+      const lat = Math.sin(prog * Math.PI) * 6.5 * cutSign;
+      return { dx: f.x * 7.5 + perpX * lat, dy: f.y * 4.5 + perpY * lat * 0.6, dz: 0 };
+    }
+    if (o.dribbleType === "sombrero") {
+      const airT = Math.max(0, Math.min(1, (prog - 0.10) / 0.78));
+      const zArc = (prog >= 0.10 && prog <= 0.88) ? Math.sin(airT * Math.PI) * 25 : 0;
+      const fwd = 6.5 + Math.sin(airT * Math.PI) * 7.5;
+      return { dx: f.x * fwd, dy: f.y * fwd * 0.6, dz: zArc };
+    }
+    if (o.dribbleType === "recorte") {
+      const d = prog < 0.36 ? 5.0 : 9.2;
+      return { dx: f.x * d, dy: f.y * d * 0.6, dz: 0 };
+    }
+    if (o.dribbleType === "ruleta") {
+      const ang = (o.dribbleDir || 0) * (Math.PI / 4) + prog * Math.PI * 2 * cutSign;
+      const rad = prog < 0.75 ? 6.0 : 9.5;
+      return { dx: Math.cos(ang) * rad, dy: Math.sin(ang) * rad * 0.55, dz: 0 };
+    }
+    if (o.dribbleType === "autopase") {
+      // Balón sale lanzado largo hacia delante (hasta 15 px, pasando entre las piernas del rival) y se recoge al final!
+      const fwd = 7.5 + Math.sin(prog * Math.PI) * 8.5;
+      return { dx: f.x * fwd, dy: f.y * fwd * 0.6, dz: 0 };
+    }
+    if (o.dribbleType === "elastica") {
+      // Fase 1: se abre rápido hacia +cutSign (+9 px); Fase 2: latigazo seco al lado contrario (-cutSign)!
+      const lat = prog < 0.40
+        ? (prog / 0.40) * 9.0 * cutSign
+        : (1 - (prog - 0.40) / 0.60) * 9.0 * cutSign - ((prog - 0.40) / 0.60) * 8.5 * cutSign;
+      const fwd = 7.0 + (prog >= 0.40 ? (prog - 0.40) * 6.0 : 0);
+      return { dx: f.x * fwd + perpX * lat, dy: f.y * fwd * 0.6 + perpY * lat * 0.6, dz: 0 };
+    }
+    return { dx: f.x * 8, dy: f.y * 5, dz: 0 };
+  },
+
+  /**
+   * Selección de sprite 16x32 y flip durante cualquiera de los 7 regates (compatible con Online P2P).
+   */
+  getDribbleSprite(p, anim) {
+    const type = p.dribbleType || "bicicleta";
+    if (type === "croqueta" && anim.croqueta) {
+      const idx = anim.croqueta[Math.min(anim.croqueta.length - 1, Math.floor(p.animTime) % anim.croqueta.length)];
+      const flip = (p.dir === 2 || p.dir === 6) ? (p.dribbleCutSign < 0) : anim.flip;
+      return { spriteIdx: idx, flip };
+    }
+    if (type === "sombrero" && anim.sombrero) {
+      const idx = anim.sombrero[Math.min(anim.sombrero.length - 1, Math.floor(p.animTime) % anim.sombrero.length)];
+      return { spriteIdx: idx, flip: anim.flip };
+    }
+    if (type === "autopase" && anim.autopase) {
+      const idx = anim.autopase[Math.min(anim.autopase.length - 1, Math.floor(p.animTime) % anim.autopase.length)];
+      return { spriteIdx: idx, flip: anim.flip };
+    }
+    if (type === "elastica" && anim.elastica) {
+      const idx = anim.elastica[Math.min(anim.elastica.length - 1, Math.floor(p.animTime) % anim.elastica.length)];
+      return { spriteIdx: idx, flip: anim.flip };
+    }
+    if (type === "recorte") {
+      const step = Math.floor(p.animTime);
+      if (step <= 0) return { spriteIdx: anim.kick, flip: anim.flip };
+      if (step === 1) {
+        const idx = (p.dir === 2) ? 48 : ((p.dir === 6) ? 47 : 46);
+        return { spriteIdx: idx, flip: anim.flip };
+      }
+      const outIdx = (p.dir === 2) ? 2 : ((p.dir === 6) ? 20 : 49);
+      return { spriteIdx: outIdx, flip: anim.flip };
+    }
+    if (type === "ruleta") {
+      const spinSeq = [
+        { s: 46, f: false }, { s: 3,  f: false },
+        { s: 48, f: false }, { s: 3,  f: true  },
+        { s: 46, f: true  }, { s: 13, f: true  },
+        { s: 47, f: false }, { s: 13, f: false },
+      ];
+      const step = Math.floor(p.animTime);
+      if (step >= 8) {
+        return { spriteIdx: (p.dir === 2) ? 2 : ((p.dir === 6) ? 20 : 49), flip: anim.flip };
+      }
+      const startIdx = (p.dir || 0) % 8;
+      const sign = (p.dribbleCutSign || 1) >= 0 ? 1 : -1;
+      const frame = spinSeq[(startIdx + step * sign + 16) % 8];
+      return { spriteIdx: frame.s, flip: frame.f };
+    }
+    const seq = anim.dribble || [25, 26, 27, 28, 29];
+    const idx = seq[Math.min(seq.length - 1, Math.floor(p.animTime) % seq.length)];
+    return { spriteIdx: idx, flip: anim.flip };
+  },
+
+  /**
+   * Hook por fotograma: actualiza la física y animación del regate activo.
+   */
+  onPlayerTick(p, dt) {
+    if (p.dribbleCooldown > 0) p.dribbleCooldown -= dt;
+    if (p.dribbleInvuln > 0) p.dribbleInvuln -= dt;
+    if (p.slideCooldown > 0) p.slideCooldown -= dt;
+
+    // Física acrobática y remate de LA CHILENA en el aire
+    if (p.chilenaTimer > 0) {
+      p.chilenaTimer -= dt;
+      const dur = p.chilenaDuration || 0.56;
+      const prog = Math.max(0, Math.min(1, 1 - p.chilenaTimer / dur));
+      p.z = Math.sin(prog * Math.PI) * 16;
+      p.vx = 0;
+      p.vy = 0;
+      p.animTime = prog < 0.24 ? 0 : (prog < 0.68 ? 1 : 2);
+
+      const b = state.ball;
+      if (b && !b.owner && !p.chilenaHit && prog >= 0.16 && prog <= 0.64) {
+        const dBall = Math.hypot(b.x - p.x, b.y - p.y);
+        if (dBall < 28 && Math.abs(b.z - (p.z + 10)) < 22) {
+          const attackDir = getAttackDir(p.team);
+          const goalX = attackDir === 1 ? CONFIG.PITCH_W : 0;
+          const aimY = CONFIG.PITCH_H * 0.5 + (p.chilenaAimY || 0) * 20;
+          const dx = goalX - b.x;
+          const dy = aimY - b.y;
+          const len = Math.hypot(dx, dy) || 1;
+          const spd = 3.25 * RITMAN.TICK_HZ;
+          b.vx = (dx / len) * spd;
+          b.vy = (dy / len) * spd * 0.55;
+          // Tiro tenso ligeramente picado hacia abajo si está alto para entrar por debajo del larguero!
+          b.vz = (b.z > 20) ? -14 : 18;
+          b.glideTimer = 0.55;
+          p.chilenaHit = true;
+          p.ballTouchCooldown = 0.35;
+          state.lastTouchTeam = p.team;
+          AUDIO.kick(1.0);
+          AUDIO.crowdOoh();
+        }
+      }
+
+      if (p.chilenaTimer <= 0) {
+        p.chilenaTimer = 0;
+        p.z = 0;
+        p.vz = 0;
+      }
+      return;
+    }
+
+    // Física y robo de balón de la SEGADA a ras de césped
+    if (p.slideTimer > 0) {
+      p.slideTimer -= dt;
+      const dur = p.slideDuration || 0.44;
+      const prog = Math.max(0, Math.min(1, 1 - p.slideTimer / dur));
+      p.dir = p.slideDir !== undefined ? p.slideDir : p.dir;
+      const f = dirToVec(p.dir);
+      // Arrancada fuerte (1.68×) frenando suavemente con el césped
+      const spd = CONFIG.PLAYER_SPEED * (1.68 * (1 - prog * 0.78));
+      p.vx = f.x * spd;
+      p.vy = f.y * spd;
+
+      // Hitbox extendida de robo mientras las botas barren el césped (prog < 0.80)
+      const b = state.ball;
+      const bootX = p.x + f.x * 6;
+      const bootY = p.y + f.y * 3.5;
+      if (b && !p.slideHit && prog < 0.80 && b.z <= 8.5) {
+        // Punto adelantado de la bota estirada (6 px delante del centro del jugador)
+        const dBall = Math.hypot(b.x - bootX, b.y - bootY);
+        if (dBall < 14.5) {
+          if (b.owner && b.owner.team !== p.team && b.owner.role !== "GK") {
+            const victim = b.owner;
+            // Si el rival está regateando en el suelo, requiere contacto un poco más limpio (< 12 px)
+            if (!(victim.dribbleInvuln > 0) || dBall < 12.0) {
+              victim.dribbleTimer = 0;
+              victim.dribbleType = null;
+              victim.dribbleInvuln = 0;
+              victim.staggerTimer = Math.max(victim.staggerTimer || 0, 0.58);
+              victim.ballTouchCooldown = 0.55;
+              b.owner = null;
+              b.vx = f.x * 95 + p.vx * 0.35;
+              b.vy = f.y * 55 + p.vy * 0.35;
+              b.vz = 14;
+              b.glideTimer = 0.22;
+              p.slideHit = true;
+              p.ballTouchCooldown = 0.14;
+              state.lastTouchTeam = p.team;
+              if (isTeamHuman(p.team)) state.controlled[p.team] = p;
+              AUDIO.kick(0.32);
+              AUDIO.bounce();
+            }
+          } else if (!b.owner && p.ballTouchCooldown <= 0) {
+            b.vx = f.x * 105;
+            b.vy = f.y * 60;
+            b.vz = 12;
+            b.glideTimer = 0.22;
+            p.slideHit = true;
+            p.ballTouchCooldown = 0.18;
+            state.lastTouchTeam = p.team;
+            AUDIO.kick(0.30);
+          }
+        }
+      }
+
+      // FALTA: Si hace entrada a un rival SIN balón (sin haber tocado balón limpio), lo derriba y se pita falta!
+      if (!p.slideHit && prog < 0.80 && typeof triggerFoul === "function") {
+        for (const opp of state.players) {
+          if (opp.team === p.team || opp.role === "GK" || opp.sentOff || opp.fallenTimer > 0) continue;
+          if (b && b.owner === opp) continue;
+          if (opp.z > 6) continue;
+          const dOpp = Math.min(Math.hypot(opp.x - bootX, opp.y - bootY), Math.hypot(opp.x - p.x, opp.y - p.y));
+          if (dOpp < 13.5) {
+            p.slideHit = true;
+            p.slideTimer = 0;
+            p.vx = 0;
+            p.vy = 0;
+            triggerFoul(p, opp);
+            return;
+          }
+        }
+      }
+
+      if (p.slideTimer <= 0) {
+        p.slideTimer = 0;
+        p.vx *= 0.3;
+        p.vy *= 0.3;
+      }
+      return;
+    }
+
+    if (p.dribbleTimer > 0) {
+      p.dribbleTimer -= dt;
+      const dur = p.dribbleDuration || 0.60;
+      const prog = Math.max(0, Math.min(0.999, 1 - p.dribbleTimer / dur));
+      const baseDir = p.dribbleDir !== undefined ? p.dribbleDir : p.dir;
+
+      if (p.dribbleType === "bicicleta") {
+        p.dir = baseDir;
+        p.animTime = prog * 5;
+        const f = dirToVec(p.dir);
+        const perpX = -f.y, perpY = f.x;
+        const cutSign = p.dribbleCutSign || 1;
+        if (prog < 0.62) {
+          const spd = CONFIG.PLAYER_SPEED * 0.48;
+          p.vx = f.x * spd;
+          p.vy = f.y * spd;
+        } else {
+          const burstSpd = CONFIG.PLAYER_SPEED * 1.65;
+          const cutLat = CONFIG.PLAYER_SPEED * 0.78 * cutSign;
+          p.vx = f.x * burstSpd + perpX * cutLat;
+          p.vy = f.y * burstSpd + perpY * cutLat;
+        }
+      } else if (p.dribbleType === "croqueta") {
+        p.dir = baseDir;
+        p.animTime = prog * 3;
+        const f = dirToVec(p.dir);
+        const perpX = -f.y, perpY = f.x;
+        const cutSign = p.dribbleCutSign || 1;
+        if (prog < 0.62) {
+          const fwd = CONFIG.PLAYER_SPEED * 0.80;
+          const lat = CONFIG.PLAYER_SPEED * 1.65 * cutSign;
+          p.vx = f.x * fwd + perpX * lat;
+          p.vy = f.y * fwd + perpY * lat;
+        } else {
+          const fwd = CONFIG.PLAYER_SPEED * 1.48;
+          p.vx = f.x * fwd;
+          p.vy = f.y * fwd;
+        }
+      } else if (p.dribbleType === "sombrero") {
+        p.dir = baseDir;
+        p.animTime = prog < 0.25 ? 0 : 1.5;
+        const f = dirToVec(p.dir);
+        const perpX = -f.y, perpY = f.x;
+        const cutSign = p.dribbleCutSign || 1;
+        if (prog < 0.20) {
+          p.vx = f.x * CONFIG.PLAYER_SPEED * 0.45;
+          p.vy = f.y * CONFIG.PLAYER_SPEED * 0.45;
+        } else {
+          const burst = CONFIG.PLAYER_SPEED * 1.58;
+          const weave = (prog < 0.72) ? CONFIG.PLAYER_SPEED * 0.42 * cutSign : 0;
+          p.vx = f.x * burst + perpX * weave;
+          p.vy = f.y * burst + perpY * weave;
+        }
+        if (prog >= 0.88 && !p.sombreroLanded) {
+          p.sombreroLanded = true;
+          AUDIO.bounce();
+        }
+      } else if (p.dribbleType === "recorte") {
+        if (prog < 0.36) {
+          p.dir = baseDir;
+          p.animTime = prog < 0.18 ? 0 : 1;
+          const f = dirToVec(baseDir);
+          p.vx = f.x * CONFIG.PLAYER_SPEED * 0.12;
+          p.vy = f.y * CONFIG.PLAYER_SPEED * 0.12;
+        } else {
+          const oppDir = (baseDir + 4) % 8;
+          p.dir = oppDir;
+          p.animTime = 2;
+          const fBack = dirToVec(oppDir);
+          const burst = CONFIG.PLAYER_SPEED * 1.52;
+          p.vx = fBack.x * burst;
+          p.vy = fBack.y * burst;
+        }
+      } else if (p.dribbleType === "ruleta") {
+        p.dir = baseDir;
+        p.animTime = prog * 9;
+        const f = dirToVec(baseDir);
+        const perpX = -f.y, perpY = f.x;
+        const cutSign = p.dribbleCutSign || 1;
+        if (prog < 0.74) {
+          const spd = CONFIG.PLAYER_SPEED * 0.92;
+          const arc = Math.sin(prog * Math.PI) * CONFIG.PLAYER_SPEED * 0.48 * cutSign;
+          p.vx = f.x * spd + perpX * arc;
+          p.vy = f.y * spd + perpY * arc;
+        } else {
+          const burst = CONFIG.PLAYER_SPEED * 1.62;
+          p.vx = f.x * burst;
+          p.vy = f.y * burst;
+        }
+      } else if (p.dribbleType === "autopase") {
+        p.dir = baseDir;
+        p.animTime = prog < 0.22 ? 0 : 1.5;
+        const f = dirToVec(baseDir);
+        const perpX = -f.y, perpY = f.x;
+        const cutSign = p.dribbleCutSign || 1;
+        // Sprint brutal 1.82× rodeando ligeramente al rival para recoger el autopase!
+        const burst = CONFIG.PLAYER_SPEED * (prog < 0.20 ? 0.95 : 1.82);
+        const dodge = (prog >= 0.18 && prog <= 0.72) ? CONFIG.PLAYER_SPEED * 0.46 * cutSign : 0;
+        p.vx = f.x * burst + perpX * dodge;
+        p.vy = f.y * burst + perpY * dodge;
+      } else if (p.dribbleType === "elastica") {
+        p.dir = baseDir;
+        const f = dirToVec(baseDir);
+        const perpX = -f.y, perpY = f.x;
+        const fakeSign = p.dribbleCutSign || 1;
+        if (prog < 0.40) {
+          // Latigazo exterior abriendo hacia +fakeSign
+          p.animTime = 0;
+          p.vx = f.x * CONFIG.PLAYER_SPEED * 0.70 + perpX * CONFIG.PLAYER_SPEED * 0.55 * fakeSign;
+          p.vy = f.y * CONFIG.PLAYER_SPEED * 0.70 + perpY * CONFIG.PLAYER_SPEED * 0.55 * fakeSign;
+        } else {
+          // Latigazo interior fulgurante rompiendo hacia -fakeSign!
+          if (!p.elasticaSnapped) {
+            p.elasticaSnapped = true;
+            AUDIO.kick(0.32);
+          }
+          p.animTime = prog < 0.72 ? 1 : 2;
+          const burst = CONFIG.PLAYER_SPEED * 1.72;
+          const snapLat = CONFIG.PLAYER_SPEED * 1.30 * (-fakeSign);
+          p.vx = f.x * burst + perpX * snapLat;
+          p.vy = f.y * burst + perpY * snapLat;
+        }
+      }
+
+      if (p.dribbleTimer <= 0) {
+        p.dribbleTimer = 0;
+        p.dribbleType = null;
+      }
+    }
   },
 };
 
@@ -1161,16 +2106,1299 @@ const RAW_SPRITES = (() => {
   return sprites;
 })();
 
+// Sprites adicionales 16x32 basados 1:1 en Bernie Drummond (índices 25..37):
+// Regate "La Bicicleta": pie derecho rodea de izquierda->derecha y pie izquierdo rodea de derecha->izquierda + salida explosiva!
+(() => {
+  const CHAR_TO_IDX = { ".": 0, "#": 1, "W": 2, "C": 3, "S": 4, "p": 5 };
+  function parseSprite16x32(rows) {
+    const px = new Uint8Array(16 * 32);
+    for (let y = 0; y < 32 && y < rows.length; y++) {
+      const r = rows[y];
+      for (let x = 0; x < 16 && x < r.length; x++) {
+        px[y * 16 + x] = CHAR_TO_IDX[r[x]] || 0;
+      }
+    }
+    return px;
+  }
+
+  // 25: Bicicleta perfil — Frame 1: pie derecho recogido por DENTRO/detrás del balón (inicia arco izq->der)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".......####.....",
+    ".....######p....",
+    "....#####pp#....",
+    "....###ppp#p....",
+    "....##p#ppp#....",
+    ".....##ppp#p....",
+    "......WW##W.....",
+    ".....WWWWWW#p...",
+    ".....WWW#SW#pp..",
+    ".....pppp#W.p...",
+    ".....ppp#p#.....",
+    "......##ppp#....",
+    ".....SS##p#p....",
+    ".....S#SSS#p....",
+    ".....S#SSS#p....",
+    "....#pp#pp#.....",
+    "...#CC##pp#.....",
+    "...CCC.#pp#.....",
+    "...###.C##......",
+    ".......CC.......",
+    "......#C#.......",
+    "......####......",
+    ".......####.....",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 26: Bicicleta perfil — Frame 2: pie derecho BARRE POR ENCIMA Y DELANTE del balón (izq -> der)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".......####.....",
+    ".....######p....",
+    "....#####pp#....",
+    "....###ppp#p....",
+    "....##p#ppp#....",
+    ".....##ppp#p....",
+    "......WW##W.....",
+    ".....WWWWWW#p...",
+    ".....WWW#SW#pp..",
+    ".....pppp#W.p...",
+    ".....ppp#p#.....",
+    "......##ppp#....",
+    ".....SS##p#p....",
+    ".....S#SSSSpp...",
+    ".....S#SSSSppp..",
+    ".....pp#SS#pppp.",
+    ".....pppp...#CC#",
+    ".....#pp#...CCCC",
+    ".....C##....####",
+    ".....CC......###",
+    "....#C#.........",
+    "....####........",
+    ".....####.......",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 27: Bicicleta perfil — Frame 3: pie derecho apoya por FUERA + pie izquierdo se cruza por delante (inicia arco der->izq)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    "......######p...",
+    ".....#####pp#...",
+    ".....###ppp#p...",
+    ".....##p#ppp#...",
+    "......##ppp#p...",
+    ".......WW#W.....",
+    "......WWWWW.....",
+    "......WppSWp....",
+    "......ppp#ppp...",
+    ".......ppp#p....",
+    "......S###S#p...",
+    ".....#S#SSSSpp..",
+    ".....S#SSSSppp..",
+    "......ppSS#pppp.",
+    ".......pppp.#CC#",
+    ".......#pp#.CCC.",
+    ".......C##..###.",
+    ".......CC.......",
+    "......#C#.......",
+    "......####......",
+    ".......####.....",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 28: Bicicleta perfil — Frame 4: pie izquierdo BARRE DE DERECHA A IZQUIERDA rodeando el balón hacia atrás
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    "......######p...",
+    ".....#####pp#...",
+    ".....###ppp#p...",
+    ".....##p#ppp#...",
+    "......##ppp#p...",
+    ".......WW#W.....",
+    "......WWWWW.....",
+    "......WppSWp....",
+    "......ppp#ppp...",
+    ".......ppp#p....",
+    "......S###S#p...",
+    ".....#S#SSSSp...",
+    ".....S#SSSSpp...",
+    "....pp#pSS#pp...",
+    "...C#pp...ppp...",
+    "..CCC#....#pp...",
+    "..###.....C##...",
+    "..........CC....",
+    ".........#C#....",
+    ".........####...",
+    "..........####..",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 29: Bicicleta perfil — Frame 5: salida / quiebro explosivo empujando el balón por fuera
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    "......######p...",
+    ".....#####pp#...",
+    ".....###ppp#p...",
+    ".....##p#ppp#...",
+    "......##ppp#p...",
+    ".......WW#W.....",
+    "......WWWWW#p...",
+    "......WppSW#pp..",
+    ".....pppp#W.p...",
+    "......ppp#p.....",
+    ".....S###S#p....",
+    "....#S#SSSSpp...",
+    "....S#SSSSppp...",
+    ".....ppSS#pp#...",
+    "....#ppp..#pp...",
+    "...C#pp....CCC..",
+    "..##CC.....#CC..",
+    "..###.......#C#.",
+    "..##........####",
+    ".............###",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 30: Bicicleta frontal S — Frame 1: pie derecho cruza hacia la IZQUIERDA (por delante de la pierna izq)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WC####WW#pp.",
+    "ppp#W#WWWWWW#ppp",
+    ".pp#WWWWWWWW#pp.",
+    "..#pSWWWWWWSp#..",
+    "..pppSSSSSSppp..",
+    "...p#SSSSSS#p...",
+    "...#pppSSppp#...",
+    "...pppppppp.....",
+    "...#pp#ppp......",
+    "...C##CCC#......",
+    "...CCCCCC.......",
+    "...#CC####......",
+    "....##.##.......",
+    "...####.........",
+    "...####.........",
+    "....###.........",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 31: Bicicleta frontal S — Frame 2: pie derecho BARRE de IZQUIERDA A DERECHA rodeando el balón
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WC####WW#pp.",
+    "ppp#W#WWWWWW#ppp",
+    ".pp#WWWWWWWW#pp.",
+    "..#pSWWWWWWSp#..",
+    "..pppSSSSSSppp..",
+    "...p#SSSSSS#p...",
+    "...#pppSSppp#...",
+    "...pppp...pppp..",
+    "...#pp#....pppp.",
+    "...C##C....#CC#.",
+    "...CCCC.....CCC.",
+    "...#CC#.....####",
+    "....##.......###",
+    "...####.........",
+    "...####.........",
+    "....###.........",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 32: Bicicleta frontal S — Frame 3: pie izquierdo cruza hacia la DERECHA (por delante de la pierna der)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WC####WW#pp.",
+    "ppp#W#WWWWWW#ppp",
+    ".pp#WWWWWWWW#pp.",
+    "..#pSWWWWWWSp#..",
+    "..pppSSSSSSppp..",
+    "...p#SSSSSS#p...",
+    "...#pppSSppp#...",
+    ".....pppppppp...",
+    "......ppp#pp#...",
+    "......#CCC##C...",
+    ".......CCCCCC...",
+    "......####CC#...",
+    ".......##.##....",
+    ".........####...",
+    ".........####...",
+    ".........###....",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 33: Bicicleta frontal S — Frame 4: pie izquierdo BARRE de DERECHA A IZQUIERDA rodeando el balón
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WC####WW#pp.",
+    "ppp#W#WWWWWW#ppp",
+    ".pp#WWWWWWWW#pp.",
+    "..#pSWWWWWWSp#..",
+    "..pppSSSSSSppp..",
+    "...p#SSSSSS#p...",
+    "...#pppSSppp#...",
+    "..pppp...pppp...",
+    ".pppp....#pp#...",
+    ".#CC#....C##C...",
+    ".CCC.....CCCC...",
+    "####.....#CC#...",
+    "###.......##....",
+    ".........####...",
+    ".........####...",
+    ".........###....",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 34: Bicicleta espalda N — Frame 1: pie derecho cruza a la izquierda
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    "..pWWWWWWWWWWp..",
+    ".ppp#WWWWWW#ppp.",
+    ".ppp#WWWWWW#ppp.",
+    "..p.##WWWW##.p..",
+    "...#SS####SS#...",
+    "...#SSSSSSSS#...",
+    "...pSSSSSSSSp...",
+    "...pppppppp.....",
+    "...ppppppp......",
+    "...#pp#CC#......",
+    "...C##CCC.......",
+    "....CC####......",
+    "...##C#.........",
+    "...####.........",
+    "....##..........",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 35: Bicicleta espalda N — Frame 2: pie derecho barre izq -> der
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    "..pWWWWWWWWWWp..",
+    ".ppp#WWWWWW#ppp.",
+    ".ppp#WWWWWW#ppp.",
+    "..p.##WWWW##.p..",
+    "...#SS####SS#...",
+    "...#SSSSSSSS#...",
+    "...pSSSSSSSSp...",
+    "...pppp...pppp..",
+    "...pppp....pppp.",
+    "...#pp#....#CC#.",
+    "...C##C.....CCC.",
+    "....CCC.....####",
+    "...##C#......##.",
+    "...####.........",
+    "....##..........",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 36: Bicicleta espalda N — Frame 3: pie izquierdo cruza a la derecha
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    "..pWWWWWWWWWWp..",
+    ".ppp#WWWWWW#ppp.",
+    ".ppp#WWWWWW#ppp.",
+    "..p.##WWWW##.p..",
+    "...#SS####SS#...",
+    "...#SSSSSSSS#...",
+    "...pSSSSSSSSp...",
+    ".....pppppppp...",
+    "......ppppppp...",
+    "......#CC#pp#...",
+    ".......CCC##C...",
+    "......####CC....",
+    ".........#C##...",
+    ".........####...",
+    "..........##....",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 37: Bicicleta espalda N — Frame 4: pie izquierdo barre der -> izq
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    "..pWWWWWWWWWWp..",
+    ".ppp#WWWWWW#ppp.",
+    ".ppp#WWWWWW#ppp.",
+    "..p.##WWWW##.p..",
+    "...#SS####SS#...",
+    "...#SSSSSSSS#...",
+    "...pSSSSSSSSp...",
+    "..pppp...pppp...",
+    ".pppp....pppp...",
+    ".#CC#....#pp#...",
+    ".CCC.....C##C...",
+    "####.....CCC....",
+    ".##......#C##...",
+    ".........####...",
+    "..........##....",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === LA CROQUETA (38..41): recorte lateral eléctrico de un pie a otro ===
+  // 38: Croqueta perfil — cuerpo bajo deslizando el balón con el interior del pie
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".......####.....",
+    ".....######p....",
+    "....#####pp#....",
+    "....###ppp#p....",
+    "....##p#ppp#....",
+    ".....##ppp#p....",
+    "......WW##W.....",
+    ".....WWWWWW#p...",
+    "....pWWW#SW#pp..",
+    "....pppp#W..p...",
+    ".....ppp#p#.....",
+    ".....SS##p#p....",
+    "....#S#SSSSp....",
+    "....S#SSSSppp...",
+    "...#pp#SS#pppp..",
+    "..#CC#....#pp#..",
+    "..CCC......CCC..",
+    "..###......#C#..",
+    "...........####.",
+    "............###.",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 39: Croqueta perfil — recepción con el otro pie y salida perfilada
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    "......######p...",
+    ".....#####pp#...",
+    ".....###ppp#p...",
+    ".....##p#ppp#...",
+    "......##ppp#p...",
+    ".......WW#W.....",
+    "......WWWWW#p...",
+    ".....pWppSW#pp..",
+    ".....pppp#W.p...",
+    "......ppp#p.....",
+    ".....S###S#p....",
+    "....#S#SSSSpp...",
+    "....S#SSSSppp...",
+    "....#ppSS#ppp...",
+    "...#pp#...#pp...",
+    "...CCC....#CC...",
+    "..##C#....CCC...",
+    "..###.....#C#...",
+    "..........####..",
+    "...........####.",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 40: Croqueta frontal S — inclinación y deslizamiento lateral eléctrico con interior del pie
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".......####.....",
+    ".....########...",
+    "....##pp##pp##..",
+    "....#pppppppp#..",
+    ".....pp#pp#pp...",
+    "...WW#pp##pp#WW.",
+    "..WWWW##pp##WWWW",
+    "..pp#WC####WW#pp",
+    ".ppp#W#WWWWWW#pp",
+    "..pp#WWWWWWWW#p.",
+    "...#pSWWWWWWSp..",
+    "...pppSSSSSSpp..",
+    "...#pppSSpppp...",
+    "..#ppp...#ppp...",
+    ".#pp#.....#pp#..",
+    ".C##C.....C##C..",
+    ".CCC.......CCC..",
+    "####.......####.",
+    "###.........###.",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 41: Croqueta espalda N — inclinación y deslizamiento lateral visto desde atrás
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".......####.....",
+    ".....########...",
+    "....##########..",
+    "....##########..",
+    "....W########W..",
+    "...WWWW####WWWW.",
+    "...pWWWWWWWWWWp.",
+    "..ppp#WWWWWW#ppp",
+    "..ppp#WWWWWW#pp.",
+    "...p.##WWWW##p..",
+    "....#SS####SS#..",
+    "...#SSSSSSSS#...",
+    "..#pppSSSSppp...",
+    ".#pp#.....#ppp..",
+    ".C##C......#pp#.",
+    ".CCC.......C##C.",
+    "####........CCC.",
+    "###........####.",
+    "............##..",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === EL SOMBRERO (42..45): cucharita con puntera elevando el balón + sprint agachado ===
+  // 42: Sombrero perfil — torso echado ligeramente atrás, puntera levantada picando el balón hacia arriba!
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".....####.......",
+    "...######p......",
+    "..#####pp#......",
+    "..###ppp#p......",
+    "..##p#ppp#......",
+    "...##ppp#p......",
+    "....WW##W.......",
+    "...WWWWWW#p.....",
+    "...WWW#SW#pp....",
+    "...pppp#W.p.....",
+    "...ppp#p#.......",
+    "....##ppp#......",
+    "....SS##p#p.....",
+    "....S#SSSSpp....",
+    "....S#SSSSpppp..",
+    "....pp#SS#.ppCC.",
+    "....pppp....CCC#",
+    "....#pp#....####",
+    "....C##......###",
+    "....CC..........",
+    "...#C#..........",
+    "...####.........",
+    "....####........",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 43: Sombrero perfil — sprint agachado lanzándose por debajo del balón para recogerlo
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".........####...",
+    ".......######p..",
+    "......#####pp#..",
+    "......###ppp#p..",
+    "......##p#ppp#..",
+    ".......##ppp#p..",
+    "......WW##W.....",
+    ".....WWWWWW#p...",
+    "....pWWW#SW#pp..",
+    "....pppp#W..p...",
+    "....S###S#p.....",
+    "...#S#SSSSpp....",
+    "...S#SSSSppp....",
+    "..pp#pSS#pp#....",
+    ".C#pp....#pp#...",
+    "CCC.......CCC...",
+    "##........#C#...",
+    "..........####..",
+    "...........###..",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 44: Sombrero frontal S — puntera alzada picando el balón por encima del rival
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WC####WW#pp.",
+    "ppp#W#WWWWWW#ppp",
+    ".pp#WWWWWWWW#pp.",
+    "..#pSWWWWWWSp#..",
+    "..pppSSSSSSppp..",
+    "...p#SSSSSS#p...",
+    "...#pppSSppp#...",
+    "...pppp..pppp...",
+    "...#pp#..CCCC...",
+    "...C##C..####...",
+    "...CCCC...###...",
+    "...#CC#.........",
+    "....##..........",
+    "...####.........",
+    "...####.........",
+    "....###.........",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 45: Sombrero espalda N — puntera elevada picando el balón hacia arriba
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    "..pWWWWWWWWWWp..",
+    ".ppp#WWWWWW#ppp.",
+    ".ppp#WWWWWW#ppp.",
+    "..p.##WWWW##.p..",
+    "...#SS####SS#...",
+    "...#SSSSSSSS#...",
+    "...pSSSSSSSSp...",
+    "...pppp..pppp...",
+    "...pppp..CCCC...",
+    "...#pp#..####...",
+    "...C##C...##....",
+    "....CCC.........",
+    "...##C#.........",
+    "...####.........",
+    "....##..........",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === LA RULETA MARSELLESA 360° (46..49): pisada con la suela + giro 360° protegiendo el balón ===
+  // 46: Ruleta perfil — pie adelantado PISANDO la parte superior del balón con la suela
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".......####.....",
+    ".....######p....",
+    "....#####pp#....",
+    "....###ppp#p....",
+    "....##p#ppp#....",
+    ".....##ppp#p....",
+    "......WW##W.....",
+    ".....WWWWWW#p...",
+    ".....WWW#SW#pp..",
+    ".....pppp#W.p...",
+    ".....ppp#p#.....",
+    "......##ppp#....",
+    ".....SS##p#p....",
+    ".....S#SSSSp....",
+    ".....S#SSSSpp...",
+    ".....pp#SS#pp...",
+    ".....pppp..pp#..",
+    ".....#pp#..CCC..",
+    ".....C##...####.",
+    ".....CC....####.",
+    "....#C#.........",
+    "....####........",
+    ".....####.......",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 47: Ruleta espalda (180°) — protegiendo el balón de espaldas y arrastrándolo con la suela
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    "..pWWWWWWWWWWp..",
+    ".ppp#WWWWWW#ppp.",
+    ".ppp#WWWWWW#ppp.",
+    "..p.##WWWW##.p..",
+    "...#SS####SS#...",
+    "...#SSSSSSSS#...",
+    "...pSSSSSSSSp...",
+    "...pppp..pppp...",
+    "...#pp#..#pp#...",
+    "...C##C..CCCC...",
+    "....CCC..####...",
+    "...##C#...##....",
+    "...####.........",
+    "....##..........",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 48: Ruleta frente (90°/270°) — girando de frente con pie pisando/arrastrando el balón
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WC####WW#pp.",
+    "ppp#W#WWWWWW#ppp",
+    ".pp#WWWWWWWW#pp.",
+    "..#pSWWWWWWSp#..",
+    "..pppSSSSSSppp..",
+    "...p#SSSSSS#p...",
+    "...#pppSSppp#...",
+    "...pppp..pppp...",
+    "...#pp#..#pp#...",
+    "...C##C..CCCC...",
+    "...CCCC..####...",
+    "...#CC#...###...",
+    "....##..........",
+    "...####.........",
+    "...####.........",
+    "....###.........",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 49: Ruleta salida — giro completado, zancada explosiva hacia delante
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    "......######p...",
+    ".....#####pp#...",
+    ".....###ppp#p...",
+    ".....##p#ppp#...",
+    "......##ppp#p...",
+    ".......WW#W.....",
+    "......WWWWW#p...",
+    "......WppSW#pp..",
+    ".....pppp#W.p...",
+    "......ppp#p.....",
+    ".....S###S#p....",
+    "....#S#SSSSpp...",
+    "....S#SSSSppp...",
+    ".....ppSS#pp#...",
+    "....#ppp..#pp...",
+    "...C#pp....CCC..",
+    "..##CC.....#CC..",
+    "..###.......#C#.",
+    "..##........####",
+    ".............###",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === AUTOPASE LARGO / CAÑO (50..51): toque largo hacia delante + sprint máximo agachado ===
+  // 50: Autopase perfil — pierna muy extendida empujando el balón lejos hacia delante
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    "......######p...",
+    ".....#####pp#...",
+    ".....###ppp#p...",
+    ".....##p#ppp#...",
+    "......##ppp#p...",
+    ".......WW#W.....",
+    "......WWWWW#p...",
+    ".....pWppSW#pp..",
+    ".....pppp#W.p...",
+    "......ppp#p.....",
+    ".....S###S#p....",
+    "....#S#SSSSpp...",
+    "....S#SSSSpppp..",
+    "....#ppSS#.pppp.",
+    "....#pp#....#CC#",
+    "....C##......CCC",
+    "....CC.......###",
+    "...#C#..........",
+    "...####.........",
+    "....####........",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 51: Autopase perfil — sprint máximo muy inclinado hacia delante (gran zancada)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".........####...",
+    ".......######p..",
+    "......#####pp#..",
+    "......###ppp#p..",
+    "......##p#ppp#..",
+    ".......##ppp#p..",
+    "......WW##W.....",
+    ".....WWWWWW#p...",
+    "....pWWW#SW#pp..",
+    "...pppp.#W..p...",
+    "....S###S#p.....",
+    "...#S#SSSSpp....",
+    "..#S#SSSSppp....",
+    ".pp#ppSS#ppp#...",
+    "C#pp......#pp#..",
+    "CCC........CCC..",
+    "##.........#C#..",
+    "...........####.",
+    "............###.",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === LA ELÁSTICA DE RONALDINHO (52..53): latigazo exterior + cambio seco con el interior ===
+  // 52: Elástica perfil — latigazo exterior inclinado abriendo el balón hacia fuera
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....######p.....",
+    "...#####pp#.....",
+    "...###ppp#p.....",
+    "...##p#ppp#.....",
+    "....##ppp#p.....",
+    ".....WW##W......",
+    "....WWWWWW#p....",
+    "...pWWW#SW#pp...",
+    "...pppp#W..p....",
+    "....##ppp#......",
+    "....SS##p#p.....",
+    "....S#SSSSpp....",
+    "....S#SSSSppp...",
+    "....pp#SS#.pp#..",
+    "...#pp#....#CC#.",
+    "...C##......CCC.",
+    "...CC.......####",
+    "..#C#........###",
+    "..####..........",
+    "...####.........",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 53: Elástica perfil — latigazo interior fulgurante rompiendo hacia el lado contrario!
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    ".........####...",
+    ".......######p..",
+    "......#####pp#..",
+    "......###ppp#p..",
+    "......##p#ppp#..",
+    ".......##ppp#p..",
+    ".......WW#W.....",
+    "......WWWWW#p...",
+    ".....pWppSW#pp..",
+    ".....pppp#W.p...",
+    "......ppp#p.....",
+    ".....S###S#p....",
+    "....#S#SSSSpp...",
+    "...#S#SSSSppp...",
+    "...#pp#SS#pp#...",
+    "..#CC#....#pp...",
+    "..CCC.....#CC...",
+    "..###.....CCC...",
+    "..........#C#...",
+    "..........####..",
+    "...........####.",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === SEGADA / ENTRADA A RAS DE CÉSPED (54..56) ===
+  // 54: Segada perfil E (espejado para W) — cuerpo tumbado bajo y pierna delantera estirada barriendo el balón
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "...####.........",
+    ".######p........",
+    "#####pp#........",
+    "###ppp#p........",
+    "##p#ppp#........",
+    ".##ppp#W........",
+    "..pWWWWWW.......",
+    ".ppWWWWWWS#.....",
+    "pp#pWWSSSSSS....",
+    ".p..#SSSSSSpp...",
+    "....#ppSSppppC..",
+    "....#CC#...CCC#.",
+    "....####...####.",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 55: Segada frontal S — deslizamiento bajo hacia abajo con pierna extendida
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##pp##pp##...",
+    "...#pppppppp#...",
+    "....pp#pp#pp....",
+    "..WW#pp##pp#WW..",
+    ".WWWW##pp##WWWW.",
+    ".pp#WWWWWWWW#pp.",
+    "..p#SWWWWWWSp#..",
+    "...#SSSSSSSS#...",
+    "...#SS#SS#SS#...",
+    "...#pp#..pppp...",
+    "...C##C..#CC#...",
+    "...####..CCCC...",
+    ".........####...",
+    "..........###...",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 56: Segada espalda N — deslizamiento bajo hacia arriba
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "......####......",
+    "....########....",
+    "...##########...",
+    "...##########...",
+    "...W########W...",
+    "..WWWW####WWWW..",
+    ".ppWWWWWWWWWWpp.",
+    "..p#WWWWWWWW#p..",
+    "...#SSSSSSSS#...",
+    "...#SSSSSSSS#...",
+    "...pppp..pppp...",
+    "...#pp#..#CC#...",
+    "...C##C..CCCC...",
+    "...####..####...",
+    "..........##....",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // === LA CHILENA (57..59): remate acrobático invertido de espaldas a portería ===
+  // 57: Chilena Frame 1 — impulso hacia atrás elevando las piernas en tijera
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "........####....",
+    ".......##C#.....",
+    "......#CCC......",
+    ".....#ppp.......",
+    "....#SSSS#......",
+    "...#SSSSSSp.....",
+    "..pWWWWWWWS#....",
+    ".ppWWWWWWW#p....",
+    "..#WW##WW#......",
+    "..####pp##......",
+    ".######pp#......",
+    ".#####ppp#......",
+    "..###ppp#.......",
+    "...####.........",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 58: Chilena Frame 2 — ¡IMPACTO INVERTIDO EN EL AIRE! (cabeza abajo, bota arriba rematando hacia atrás!)
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "....####........",
+    "....#CCC........",
+    ".....#CC#.......",
+    "......#pp#......",
+    "......#pp#..####",
+    ".....#SSSS#.CCC#",
+    "....#SSSSSS#pp#.",
+    "....#SSSSSS#p...",
+    "...pWWWWWW#.....",
+    "..ppWWWWWWWp....",
+    "...p#WW##WWpp...",
+    "....###pp#p.....",
+    "....#####pp#....",
+    "....######p.....",
+    ".....#####......",
+    "......###.......",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+
+  // 59: Chilena Frame 3 — caída acrobática de espaldas tras soltar el remate
+  RAW_SPRITES.push(parseSprite16x32([
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "...........####.",
+    "..........#CCC#.",
+    ".........#ppp...",
+    "..####..#SSSS#..",
+    ".######pSSSSSS..",
+    "#####pp#WWWWWW..",
+    "###ppp#pWWWWWWp.",
+    ".##ppp#p#WWWWpp.",
+    "..####...#pp#...",
+    ".........#CC#...",
+    ".........####...",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+  ]));
+})();
+
 // Mapa de animaciones por dirección (0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE)
 const DIR_ANIM = [
-  { idle: 8,  run: [9, 10, 11, 10],  kick: 12, lunge: 12, flip: false }, // 0: E
-  { idle: 3,  run: [4, 5, 6, 5],     kick: 7,  lunge: 7,  flip: false }, // 1: SE
-  { idle: 0,  run: [1, 0, 2, 0],     kick: 2,  lunge: 2,  flip: false }, // 2: S
-  { idle: 3,  run: [4, 5, 6, 5],     kick: 7,  lunge: 7,  flip: true  }, // 3: SW
-  { idle: 8,  run: [9, 10, 11, 10],  kick: 12, lunge: 12, flip: true  }, // 4: W
-  { idle: 13, run: [14, 15, 16, 15], kick: 17, lunge: 17, flip: true  }, // 5: NW
-  { idle: 18, run: [19, 18, 20, 18], kick: 20, lunge: 20, flip: false }, // 6: N
-  { idle: 13, run: [14, 15, 16, 15], kick: 17, lunge: 17, flip: false }, // 7: NE
+  { idle: 8,  run: [9, 10, 11, 10],  kick: 12, lunge: 12, slide: 54, dribble: [25, 26, 27, 28, 29], croqueta: [38, 39, 39], sombrero: [42, 43, 43], autopase: [50, 51, 51], elastica: [52, 53, 51], flip: false }, // 0: E
+  { idle: 3,  run: [4, 5, 6, 5],     kick: 7,  lunge: 7,  slide: 54, dribble: [25, 26, 27, 28, 29], croqueta: [38, 39, 39], sombrero: [42, 43, 43], autopase: [50, 51, 51], elastica: [52, 53, 51], flip: false }, // 1: SE
+  { idle: 0,  run: [1, 0, 2, 0],     kick: 2,  lunge: 2,  slide: 55, dribble: [30, 31, 32, 33, 2],  croqueta: [40, 40, 2],  sombrero: [44, 1, 2],   autopase: [2, 1, 2],    elastica: [31, 33, 2],  flip: false }, // 2: S
+  { idle: 3,  run: [4, 5, 6, 5],     kick: 7,  lunge: 7,  slide: 54, dribble: [25, 26, 27, 28, 29], croqueta: [38, 39, 39], sombrero: [42, 43, 43], autopase: [50, 51, 51], elastica: [52, 53, 51], flip: true  }, // 3: SW
+  { idle: 8,  run: [9, 10, 11, 10],  kick: 12, lunge: 12, slide: 54, dribble: [25, 26, 27, 28, 29], croqueta: [38, 39, 39], sombrero: [42, 43, 43], autopase: [50, 51, 51], elastica: [52, 53, 51], flip: true  }, // 4: W
+  { idle: 13, run: [14, 15, 16, 15], kick: 17, lunge: 17, slide: 54, dribble: [25, 26, 27, 28, 29], croqueta: [38, 39, 39], sombrero: [42, 43, 43], autopase: [50, 51, 51], elastica: [52, 53, 51], flip: true  }, // 5: NW
+  { idle: 18, run: [19, 18, 20, 18], kick: 20, lunge: 20, slide: 56, dribble: [34, 35, 36, 37, 20], croqueta: [41, 41, 20], sombrero: [45, 19, 20], autopase: [20, 19, 20], elastica: [35, 37, 20], flip: false }, // 6: N
+  { idle: 13, run: [14, 15, 16, 15], kick: 17, lunge: 17, slide: 54, dribble: [25, 26, 27, 28, 29], croqueta: [38, 39, 39], sombrero: [42, 43, 43], autopase: [50, 51, 51], elastica: [52, 53, 51], flip: false }, // 7: NE
 ];
 
 // Caché de sprites renderizados por equipación (camiseta/pantalón/medias/paleta)
@@ -1826,7 +4054,7 @@ const NET = (() => {
     hostConfig: null,
 
     // Input remoto del Cliente (Jugador 2, leído por el Servidor en controls.js)
-    remoteInput: { dx: 0, dy: 0, kick: false },
+    remoteInput: { dx: 0, dy: 0, kick: false, slide: false },
 
     // Cola de SFX generados por el Servidor para replicar en el Cliente
     sfxQueue: [],
@@ -1835,7 +4063,7 @@ const NET = (() => {
     snapAcc: 0,
     inputAcc: 0,
     idleInputAcc: 0,
-    lastSentInput: { dx: 0, dy: 0, kick: false },
+    lastSentInput: { dx: 0, dy: 0, kick: false, slide: false },
     pingTimer: null,
     watchdogTimer: null,
     lastPacketAt: 0,
@@ -2357,6 +4585,7 @@ const NET = (() => {
           this.remoteInput.dx = Number(msg.dx) || 0;
           this.remoteInput.dy = Number(msg.dy) || 0;
           this.remoteInput.kick = !!msg.k;
+          this.remoteInput.slide = !!msg.sl;
         }
       } else if (this.role === "guest") {
         if (msg.t === "cfg") {
@@ -2379,6 +4608,8 @@ const NET = (() => {
           state.paused = false;
           state.banner = "";
           state.bannerSub = "";
+          state.cardFlash = null;
+          state.freeKickLow = false;
           this.interpBall = null;
           this.interpPlayers = null;
           this.interpCam = null;
@@ -2399,6 +4630,7 @@ const NET = (() => {
     buildSnapshot() {
       const b = state.ball;
       const r1 = (v) => Math.round(v * 10) / 10;
+      const DRB_TO_CODE = { bicicleta: 1, croqueta: 2, sombrero: 3, recorte: 4, ruleta: 5, autopase: 6, elastica: 7 };
       const playersArr = new Array(state.players.length);
       for (let i = 0; i < state.players.length; i++) {
         const p = state.players[i];
@@ -2409,6 +4641,11 @@ const NET = (() => {
         if (p.lungeTimer > 0) flags |= 8;
         if (p.diveTimer > 0) flags |= 16;
         if (p.fireLatch) flags |= 32;
+        if (p.slideTimer > 0) flags |= 64;
+        if (p.fallenTimer > 0) flags |= 128;
+        if (p.sentOff) flags |= 256;
+        if ((p.dribbleCutSign || 1) < 0) flags |= 512;
+        const drbCode = (p.chilenaTimer > 0) ? 8 : ((p.dribbleTimer > 0 && p.dribbleType) ? (DRB_TO_CODE[p.dribbleType] || 0) : 0);
         const gkCode = GK_STATE_TO_CODE[p.gkState] || 0;
         const latchedKv = (p.latchedKickVal !== null && p.latchedKickVal !== undefined) ? (p.latchedKickVal | 0) : 99;
         // Enteros para jugadores (~40% menos bytes por paquete, ideal para móvil/iPhone)
@@ -2421,6 +4658,7 @@ const NET = (() => {
           latchedKv,
           gkCode,
           p.gkPhaseIdx | 0,
+          drbCode,
         ];
       }
       const snap = {
@@ -2434,6 +4672,7 @@ const NET = (() => {
         rt: state.restartType,
         kv: state.kickVal | 0,
         km: state.kickometerMode | 0,
+        fl: state.freeKickLow ? 1 : 0,
         cx: Math.round(state.camX),
         cy: Math.round(state.camY),
         c0: state.controlled[0] ? state.controlled[0].id : -1,
@@ -2451,6 +4690,7 @@ const NET = (() => {
       if (state.phase !== "play") {
         snap.bn = state.banner;
         snap.bs = state.bannerSub;
+        if (state.cardFlash) snap.cf = state.cardFlash;
       }
       if (this.sfxQueue.length > 0) {
         snap.sfx = this.sfxQueue.splice(0);
@@ -2469,12 +4709,14 @@ const NET = (() => {
       state.extraTime = !!s.et;
       state.paused = !!s.ps;
       state.restartType = s.rt || "kickoff";
+      state.freeKickLow = !!s.fl;
       if (s.kv !== undefined) state.kickVal = s.kv | 0;
       if (s.km !== undefined) state.kickometerMode = s.km | 0;
       if (s.bn !== undefined) state.banner = s.bn;
       else if (s.ph === "play") state.banner = "";
       if (s.bs !== undefined) state.bannerSub = s.bs;
       else if (s.ph === "play") state.bannerSub = "";
+      state.cardFlash = s.cf || null;
 
       if (!state.ball) state.ball = createBall();
       if (!state.players || state.players.length !== s.p.length) state.players = createPlayers();
@@ -2497,6 +4739,7 @@ const NET = (() => {
       if (!this.interpPlayers || this.interpPlayers.length !== s.p.length) {
         this.interpPlayers = s.p.map(row => ({ x: row[0], y: row[1], z: row[2] }));
       }
+      const CODE_TO_DRB = [null, "bicicleta", "croqueta", "sombrero", "recorte", "ruleta", "autopase", "elastica"];
       for (let i = 0; i < s.p.length; i++) {
         const row = s.p[i];
         const p = state.players[i];
@@ -2516,9 +4759,27 @@ const NET = (() => {
         p.lungeTimer = (flags & 8) ? 0.1 : 0;
         p.diveTimer = (flags & 16) ? 0.1 : 0;
         p.fireLatch = !!(flags & 32);
+        p.slideTimer = (flags & 64) ? 0.1 : 0;
+        p.fallenTimer = (flags & 128) ? 0.1 : 0;
+        p.sentOff = !!(flags & 256);
+        p.dribbleCutSign = (flags & 512) ? -1 : 1;
         p.latchedKickVal = row[8] === 99 ? null : row[8];
         p.gkState = CODE_TO_GK_STATE[row[9]] || "idle";
         p.gkPhaseIdx = row[10];
+        const drbCode = row[11] || 0;
+        if (drbCode === 8) {
+          p.chilenaTimer = 0.1;
+          p.dribbleTimer = 0;
+          p.dribbleType = null;
+        } else if (drbCode >= 1 && drbCode <= 7) {
+          p.chilenaTimer = 0;
+          p.dribbleTimer = 0.1;
+          p.dribbleType = CODE_TO_DRB[drbCode];
+        } else {
+          p.chilenaTimer = 0;
+          p.dribbleTimer = 0;
+          p.dribbleType = null;
+        }
       }
 
       state.controlled[0] = (s.c0 >= 0 && s.c0 < state.players.length) ? state.players[s.c0] : null;
@@ -2565,11 +4826,12 @@ const NET = (() => {
         const rdx = Math.round(inp.dx * 20) / 20;
         const rdy = Math.round(inp.dy * 20) / 20;
         const kickChanged = inp.kick !== this.lastSentInput.kick;
+        const slideChanged = inp.slide !== this.lastSentInput.slide;
         const dirChanged = Math.abs(rdx - this.lastSentInput.dx) >= 0.05 || Math.abs(rdy - this.lastSentInput.dy) >= 0.05;
         this.inputAcc += dt;
         this.idleInputAcc += dt;
         const shouldSend =
-          (kickChanged && this.inputAcc >= 0.015) ||
+          ((kickChanged || slideChanged) && this.inputAcc >= 0.015) ||
           (dirChanged && this.inputAcc >= 1 / 20) ||
           this.idleInputAcc >= 0.25;
         if (shouldSend && this.canSend(4096)) {
@@ -2578,7 +4840,8 @@ const NET = (() => {
           this.lastSentInput.dx = rdx;
           this.lastSentInput.dy = rdy;
           this.lastSentInput.kick = inp.kick;
-          this.safeSend({ t: "i", dx: rdx, dy: rdy, k: inp.kick ? 1 : 0 }, 4096);
+          this.lastSentInput.slide = inp.slide;
+          this.safeSend({ t: "i", dx: rdx, dy: rdy, k: inp.kick ? 1 : 0, sl: inp.slide ? 1 : 0 }, 4096);
         }
       }
 
@@ -2631,9 +4894,9 @@ const NET = (() => {
  * ============================================================================ */
 const DEFAULT_KEYBINDS = {
   p1Up: "KeyQ", p1Down: "KeyA", p1Left: "KeyO", p1Right: "KeyP",
-  p1Kick: "Space",
+  p1Kick: "Space", p1Slide: "KeyX",
   p2Up: "ArrowUp", p2Down: "ArrowDown", p2Left: "ArrowLeft", p2Right: "ArrowRight",
-  p2Kick: "KeyM",
+  p2Kick: "KeyM", p2Slide: "KeyN",
   pause: "Enter",
 };
 const KEYBINDS_STORAGE_KEY = "matchday2_keybinds_v3";
@@ -2663,8 +4926,9 @@ function formatKeyCode(code) {
 }
 
 const keys = new Set();
-const touchInput = { dx: 0, dy: 0, kick: false };
+const touchInput = { dx: 0, dy: 0, kick: false, slide: false };
 let prevKickPressed = [false, false];
+let prevSlidePressed = [false, false];
 
 window.addEventListener("keydown", e => {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
@@ -2693,12 +4957,13 @@ window.addEventListener("keyup", e => keys.delete(e.code));
 
 // Lee los controles locales (J1 teclado / flechas / táctil) para enviar al Servidor cuando juegas como Cliente online
 function getLocalOnlineInput() {
-  let dx = 0, dy = 0, kick = false;
+  let dx = 0, dy = 0, kick = false, slide = false;
   if (keys.has(keybinds.p1Left) || keys.has("ArrowLeft")) dx -= 1;
   if (keys.has(keybinds.p1Right) || keys.has("ArrowRight")) dx += 1;
   if (keys.has(keybinds.p1Up) || keys.has("ArrowUp")) dy -= 1;
   if (keys.has(keybinds.p1Down) || keys.has("ArrowDown")) dy += 1;
   kick = keys.has(keybinds.p1Kick) || touchInput.kick;
+  slide = keys.has(keybinds.p1Slide) || touchInput.slide;
   if (Math.abs(touchInput.dx) > 0.15 || Math.abs(touchInput.dy) > 0.15) {
     dx = touchInput.dx; dy = touchInput.dy;
   }
@@ -2718,11 +4983,11 @@ function getLocalOnlineInput() {
   } else {
     dx = 0; dy = 0;
   }
-  return { dx, dy, kick };
+  return { dx, dy, kick, slide };
 }
 
 function getHumanInput(playerSlot) {
-  let dx = 0, dy = 0, kick = false;
+  let dx = 0, dy = 0, kick = false, slide = false;
 
   if ((state.mode === "1p" || state.mode === "cup") && playerSlot === 0) {
     if (keys.has(keybinds.p1Left) || keys.has("ArrowLeft")) dx -= 1;
@@ -2730,6 +4995,7 @@ function getHumanInput(playerSlot) {
     if (keys.has(keybinds.p1Up) || keys.has("ArrowUp")) dy -= 1;
     if (keys.has(keybinds.p1Down) || keys.has("ArrowDown")) dy += 1;
     kick = keys.has(keybinds.p1Kick) || touchInput.kick;
+    slide = keys.has(keybinds.p1Slide) || touchInput.slide;
     if (Math.abs(touchInput.dx) > 0.15 || Math.abs(touchInput.dy) > 0.15) {
       dx = touchInput.dx; dy = touchInput.dy;
     }
@@ -2740,6 +5006,7 @@ function getHumanInput(playerSlot) {
       if (keys.has(keybinds.p1Up) || keys.has("ArrowUp")) dy -= 1;
       if (keys.has(keybinds.p1Down) || keys.has("ArrowDown")) dy += 1;
       kick = keys.has(keybinds.p1Kick) || touchInput.kick;
+      slide = keys.has(keybinds.p1Slide) || touchInput.slide;
       if (Math.abs(touchInput.dx) > 0.15 || Math.abs(touchInput.dy) > 0.15) {
         dx = touchInput.dx; dy = touchInput.dy;
       }
@@ -2747,6 +5014,7 @@ function getHumanInput(playerSlot) {
       dx = NET.remoteInput.dx;
       dy = NET.remoteInput.dy;
       kick = !!NET.remoteInput.kick;
+      slide = !!NET.remoteInput.slide;
     }
   } else if (state.mode === "2p") {
     if (playerSlot === 0) {
@@ -2755,12 +5023,14 @@ function getHumanInput(playerSlot) {
       if (keys.has(keybinds.p1Up)) dy -= 1;
       if (keys.has(keybinds.p1Down)) dy += 1;
       kick = keys.has(keybinds.p1Kick);
+      slide = keys.has(keybinds.p1Slide);
     } else {
       if (keys.has(keybinds.p2Left)) dx -= 1;
       if (keys.has(keybinds.p2Right)) dx += 1;
       if (keys.has(keybinds.p2Up)) dy -= 1;
       if (keys.has(keybinds.p2Down)) dy += 1;
       kick = keys.has(keybinds.p2Kick);
+      slide = keys.has(keybinds.p2Slide);
     }
   }
 
@@ -2789,9 +5059,14 @@ function getHumanInput(playerSlot) {
   }
 
   const kickEdge = kick && !prevKickPressed[playerSlot];
+  const kickRelease = !kick && prevKickPressed[playerSlot];
   prevKickPressed[playerSlot] = kick;
 
-  return { dx, dy, kick, kickEdge, passEdge: false };
+  const slideEdge = slide && !prevSlidePressed[playerSlot];
+  const slideRelease = !slide && prevSlidePressed[playerSlot];
+  prevSlidePressed[playerSlot] = slide;
+
+  return { dx, dy, kick, kickEdge, kickRelease, slide, slideEdge, slideRelease, passEdge: false };
 }
 
 function vecToDir(dx, dy, fallback) {
@@ -2941,6 +5216,17 @@ function createPlayers() {
         aiPassCooldown: 0,      // Evita ping-pong de pases cortos en la IA (MATCH2.PRG 0x2AE3..0x3124)
         backheelFlash: 0,       // Indicador visual breve al ejecutar taconazo
         aiDecisionTimer: Math.random() * 0.3,
+        fouls: 0,               // Faltas cometidas (2 = amarilla, 3 = roja y expulsión)
+        yellowCard: false,
+        sentOff: false,
+        fallenTimer: 0,         // Tiempo caído en el césped tras recibir entrada sin balón
+        dribbleTimer: 0,
+        dribbleType: null,
+        dribbleInvuln: 0,
+        dribbleCooldown: 0,
+        slideTimer: 0,
+        slideCooldown: 0,
+        chilenaTimer: 0,
       });
     });
   }
@@ -2965,6 +5251,8 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
   state.kickoffCelebrateTeam = celebratingTeam;
   state.setPieceInputGuard = 0.16;
   state.kickoffCpuTimer = 0.18;
+  state.cardFlash = null;
+  state.freeKickLow = false;
   getHumanInput(0);
   getHumanInput(1);
 
@@ -2974,7 +5262,9 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
     const f = FORMATION[idx];
     p.homeX = (dir === 1 ? f.x : (1 - f.x)) * CONFIG.PITCH_W;
     p.homeY = f.y * CONFIG.PITCH_H;
-    if (p.role === "GK") {
+    if (p.sentOff) {
+      p.x = -200; p.y = -200;
+    } else if (p.role === "GK") {
       p.x = (dir === 1 ? (CONFIG.goalLeftX(goalMidY) + 11) : (CONFIG.goalRightX(goalMidY) - 11)); // 0x32EB / 0x32FA literal: 0x0713-Y / 0x08EC+Y
       p.y = goalMidY;
     } else {
@@ -2986,9 +5276,12 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
     p.z = 0; p.vz = 0;
     p.vx = 0; p.vy = 0; p.jumpVx = 0; p.jumpVy = 0; p.impX = 0; p.impY = 0;
     p.staggerTimer = 0;
+    p.fallenTimer = 0;
+    p.dribbleTimer = 0; p.dribbleType = null; p.dribbleInvuln = 0; p.dribbleHoldActive = false;
+    p.slideTimer = 0; p.chilenaTimer = 0;
     p.dir = dir === 1 ? 0 : 4; // 0x3190..0x3197: equipo izq mira E (0), equipo der mira W (4)
     // En el Amstrad CPC original, tras un gol el equipo goleador espera el saque de centro con brazos en alto (sprite 24)!
-    p.celebrate = (celebratingTeam >= 0 && p.team === celebratingTeam && p.role !== "GK");
+    p.celebrate = (!p.sentOff && celebratingTeam >= 0 && p.team === celebratingTeam && p.role !== "GK");
     p.animTime = 0;
     p.charge = 0; p.chargeDir = 1; p.charging = false;
     p.fireLatch = false; p.latchedKickVal = null; p.justCaughtVolley = false; p.volleyWindow = 0;
@@ -2997,9 +5290,13 @@ function resetPositionsForKickoff(kickoffTeam, celebratingTeam = -1) {
   });
 
   state.indirectThrowIn = false;
-  // Slot 5 (idx 6, 0x6B/0x5B) es el delantero centro junto al punto central en MATCH2.PRG!
-  state.controlled[0] = state.players.find(p => p.team === 0 && (p.id % 7) === 6);
-  state.controlled[1] = state.players.find(p => p.team === 1 && (p.id % 7) === 6);
+  // Slot 5 (idx 6, 0x6B/0x5B) es el delantero centro junto al punto central en MATCH2.PRG (con fallback si fue expulsado!)
+  const pickKickoffTaker = (tm) =>
+    state.players.find(p => p.team === tm && !p.sentOff && (p.id % 7) === 6) ||
+    state.players.find(p => p.team === tm && !p.sentOff && p.role !== "GK");
+  state.controlled[0] = pickKickoffTaker(0);
+  state.controlled[1] = pickKickoffTaker(1);
+  state.kickoffTaker = pickKickoffTaker(kickoffTeam);
   state.cpuChaser = [null, null];
   state.camX = cx - CONFIG.VIEW_W / 2;
 }
@@ -3040,6 +5337,8 @@ function startNewMatch() {
   state.extraTime = false;
   state.paused = false;
   state.indirectThrowIn = false;
+  state.cardFlash = null;
+  state.freeKickLow = false;
   const kmCfg = RITMAN.KICKOMETER_MODES[state.kickometerMode] || RITMAN.KICKOMETER_MODES[0];
   state.kickVal = kmCfg.fixed !== null ? kmCfg.fixed : kmCfg.min;
   state.kickDir = 1;
@@ -3334,7 +5633,7 @@ function findBestPlayerForBall(team, cur = null) {
   const pred = state.ballPred || { p1: { x: b.x, y: b.y, ticks: 0 }, p2: { x: b.x, y: b.y, ticks: 0 } };
   const p1 = pred.p1, p2 = pred.p2;
   const maxD2 = p1.ticks * 0.5 + 16; // 0x06E0: SRL A; ADD A, 0x10!
-  const stickyBonus = (cur && cur.role !== "GK" && (cur.ballTouchCooldown || 0) <= 0)
+  const stickyBonus = (cur && !cur.sentOff && !(cur.fallenTimer > 0) && cur.role !== "GK" && (cur.ballTouchCooldown || 0) <= 0)
     ? (isTeamHuman(team) ? 1.5 : 10.0)
     : 0;
 
@@ -3342,7 +5641,7 @@ function findBestPlayerForBall(team, cur = null) {
   if (b.z < 24) {
     let bestNow = null, bestNowD = 18.0;
     for (const p of state.players) {
-      if (p.team !== team || p.role === "GK" || (p.ballTouchCooldown || 0) > 0.05) continue;
+      if (p.team !== team || p.role === "GK" || p.sentOff || p.fallenTimer > 0 || (p.ballTouchCooldown || 0) > 0.05) continue;
       const dNow = cheb21(p.x, p.y, b.x, b.y) - (p === cur ? stickyBonus : 0);
       if (dNow < bestNowD) { bestNowD = dNow; bestNow = p; }
     }
@@ -3352,7 +5651,7 @@ function findBestPlayerForBall(team, cur = null) {
   let best2 = null, bestD2 = maxD2;
   let best1 = null, bestD1 = 1e9;
   for (const p of state.players) {
-    if (p.team !== team || p.role === "GK") continue;
+    if (p.team !== team || p.role === "GK" || p.sentOff || p.fallenTimer > 0) continue;
     // Penalización al pasador recién chutado (0x1D14) para no re-bloquearle el control si otro compañero recibe el pase
     const cdPen = (p.ballTouchCooldown || 0) > 0.08 ? 40.0 : 0;
     const bonus = (p === cur) ? stickyBonus : 0;
@@ -3366,7 +5665,7 @@ function findBestPlayerForBall(team, cur = null) {
 
 function autoSelectNearest(team) {
   const b = state.ball;
-  if (b.owner && b.owner.team === team && b.owner.role !== "GK") {
+  if (b.owner && !b.owner.sentOff && b.owner.team === team && b.owner.role !== "GK") {
     state.controlled[team] = b.owner;
     return;
   }
@@ -3380,7 +5679,7 @@ function autoSelectNearest(team) {
     const rivalThreat = !b.owner || b.owner.team !== team;
     const shotToGoal = !b.owner && (b.vx * dir < -1.0 * RITMAN.TICK_HZ);
     const defenderOnBall = state.players.some(
-      p => p.team === team && p.role !== "GK" && (p.ballTouchCooldown || 0) <= 0 && cheb21(p.x, p.y, b.x, b.y) < 18
+      p => p.team === team && p.role !== "GK" && !p.sentOff && !(p.fallenTimer > 0) && (p.ballTouchCooldown || 0) <= 0 && cheb21(p.x, p.y, b.x, b.y) < 18
     );
     if (gk && inOwnBox && rivalThreat && (shotToGoal || !defenderOnBall)) {
       if (state.controlled[team] && state.controlled[team] !== gk) {
@@ -3391,7 +5690,7 @@ function autoSelectNearest(team) {
       return;
     }
   }
-  const cur = state.controlled[team];
+  const cur = (state.controlled[team] && !state.controlled[team].sentOff) ? state.controlled[team] : null;
   const best = findBestPlayerForBall(team, cur);
   if (best && best !== cur && cur) {
     cur.charging = false;
@@ -3410,33 +5709,42 @@ function updatePlayerHuman(p, dt) {
   const inp = getHumanInput(p.team);
   const b = state.ball;
   const hasBall = b.owner === p;
+  if (p.sentOff || p.fallenTimer > 0) {
+    p.vx = 0; p.vy = 0;
+    return;
+  }
   if (p.throwRecovery > 0) {
     p.throwRecovery -= dt;
     p.vx = 0; p.vy = 0;
     return;
   }
+  if (p.slideTimer > 0 || p.chilenaTimer > 0) {
+    return;
+  }
   const isMoving = Math.hypot(inp.dx, inp.dy) >= 0.2;
 
-  // Movimiento: en el aire mantiene la trayectoria del salto (si lleva el balón puede orientar el disparo!); en suelo responde al control
-  if (p.z > 0) {
-    p.vx = p.jumpVx;
-    p.vy = p.jumpVy;
-    if (hasBall && isMoving) {
-      p.dir = vecToDir(inp.dx, inp.dy, p.dir);
-    }
-  } else {
-    // 0x01FD (4/8) vs 0x01FC (5/8): conducir el balón va al 80% exacto; en modo físico aplica staggerTimer
-    const staggerMult = (state.collisionMode === "physical" && p.staggerTimer > 0) ? 0.35 : 1.0;
-    const moveFactor = staggerMult * (hasBall ? RITMAN.DRIBBLE_SPEED_RATIO : 1.0);
-    if (isMoving) {
-      const spd = CONFIG.PLAYER_SPEED * moveFactor;
-      p.vx = inp.dx * spd;
-      p.vy = inp.dy * spd;
-      // Cambio de dirección inmediato sin diagLatchTimer: permite amagar y cambiar de ángulo en el último instante sin girarse mal!
-      p.dir = vecToDir(inp.dx, inp.dy, p.dir);
-      p.animTime += dt * 5.2;
+  // Movimiento: durante regate especial la trayectoria la pilota SPECIAL_MOVES.onPlayerTick
+  if (!(p.dribbleTimer > 0)) {
+    if (p.z > 0) {
+      p.vx = p.jumpVx;
+      p.vy = p.jumpVy;
+      if (hasBall && isMoving) {
+        p.dir = vecToDir(inp.dx, inp.dy, p.dir);
+      }
     } else {
-      p.vx *= 0.72; p.vy *= 0.72;
+      // 0x01FD (4/8) vs 0x01FC (5/8): conducir el balón va al 80% exacto; en modo físico aplica staggerTimer
+      const staggerMult = (state.collisionMode === "physical" && p.staggerTimer > 0) ? 0.35 : 1.0;
+      const moveFactor = staggerMult * (hasBall ? RITMAN.DRIBBLE_SPEED_RATIO : 1.0);
+      if (isMoving) {
+        const spd = CONFIG.PLAYER_SPEED * moveFactor;
+        p.vx = inp.dx * spd;
+        p.vy = inp.dy * spd;
+        // Cambio de dirección inmediato sin diagLatchTimer: permite amagar y cambiar de ángulo en el último instante sin girarse mal!
+        p.dir = vecToDir(inp.dx, inp.dy, p.dir);
+        p.animTime += dt * 5.2;
+      } else {
+        p.vx *= 0.72; p.vy *= 0.72;
+      }
     }
   }
 
@@ -3458,31 +5766,7 @@ function updatePlayerHuman(p, dt) {
     if (p.volleyWindow <= 0 && p.z <= 0) p.justCaughtVolley = false;
   }
 
-  if (hasBall) {
-    if (inp.kickEdge || p.fireLatch) {
-      const aim = isMoving ? { x: inp.dx, y: inp.dy } : dirToVec(p.dir);
-      const kv = (p.latchedKickVal !== null && p.latchedKickVal !== undefined) ? p.latchedKickVal : state.kickVal;
-      executeKick(p, kv, aim.x, aim.y, null, isMoving || p.z > 0);
-    }
-  } else if (inp.kickEdge && p.z === 0 && !p.jumpPhase) {
-    // 0x1DF4..0x1E23: solo salta cuando el balón está en el aire y cerca (evita saltar sobre balones rasos al chutar al primer toque!)
-    const ballHighNear = b.z >= 8.0 && Math.abs(b.x - p.x) < 72 && Math.abs(b.y - p.y) < 36;
-    if (ballHighNear) {
-      // Salto EXACTO del Z80 (0x1D7E..0x1DB7: subida lineal +2/tick hasta 0x0A=10 px y bajada lineal -2/tick)
-      p.jumpPhase = 1;
-      p.z = 0.5;
-      if (isMoving) {
-        p.jumpVx = inp.dx * CONFIG.PLAYER_SPEED;
-        p.jumpVy = inp.dy * CONFIG.PLAYER_SPEED;
-        p.dir = vecToDir(inp.dx, inp.dy, p.dir);
-      } else {
-        p.jumpVx = 0;
-        p.jumpVy = 0;
-      }
-      p.lungeTimer = 0.22;
-      AUDIO.jump();
-    }
-  }
+  SPECIAL_MOVES.handleHumanKickAndDribble(p, inp, hasBall, isMoving, dt);
 }
 
 function startGkAction(gk, action) {
@@ -4197,6 +6481,9 @@ function resolvePlayerCollisions() {
     for (let i = 0; i < state.players.length; i++) {
       for (let j = i + 1; j < state.players.length; j++) {
         const a = state.players[i], c = state.players[j];
+        if (a.sentOff || c.sentOff || a.fallenTimer > 0 || c.fallenTimer > 0) continue;
+        // Durante regate especial el regateador supera al defensa sin chocar contra un muro sólido!
+        if (a.team !== c.team && ((a.dribbleInvuln > 0 && c.role !== "GK") || (c.dribbleInvuln > 0 && a.role !== "GK"))) continue;
         const dx = c.x - a.x, dy = c.y - a.y;
         const d = Math.hypot(dx, dy);
         if (d <= 0.001 || d >= minDist) continue;
@@ -4346,6 +6633,8 @@ function resolvePlayerCollisions() {
   for (let i = 0; i < state.players.length; i++) {
     for (let j = i + 1; j < state.players.length; j++) {
       const a = state.players[i], c = state.players[j];
+      if (a.sentOff || c.sentOff || a.fallenTimer > 0 || c.fallenTimer > 0) continue;
+      if (a.team !== c.team && ((a.dribbleInvuln > 0 && c.role !== "GK") || (c.dribbleInvuln > 0 && a.role !== "GK"))) continue;
       const aPreX = a.prevStepX !== undefined ? a.prevStepX : a.x;
       const aPreY = a.prevStepY !== undefined ? a.prevStepY : a.y;
       const cPreX = c.prevStepX !== undefined ? c.prevStepX : c.x;
@@ -4444,11 +6733,11 @@ function resolvePlayerCollisions() {
   //    - Se evalúa con la posición YA ACTUALIZADA del balón conducido (0x1E2C: CALL 0x2135 ANTES de colisiones!)
   //    - Si el rival CPU fue frenado por el cuerpo 24x12 del portador (0x2465 -> blockedByCollision), NO atraviesa el cuerpo para robar!
   //    - Caja direccional exacta 16x8 (r10=3 + balón r10=1 => C=4, 2C=8) SOLO en el sentido de avance!
-  if (b.owner) {
+  if (b.owner && !(b.owner.dribbleInvuln > 0)) {
     const carrier = b.owner;
     const carrierSpd = Math.hypot(carrier.vx, carrier.vy);
     for (const opp of state.players) {
-      if (opp.team === carrier.team || opp.role === "GK" || opp.ballTouchCooldown > 0) continue;
+      if (opp.team === carrier.team || opp.role === "GK" || opp.sentOff || opp.fallenTimer > 0 || opp.ballTouchCooldown > 0) continue;
       if (Math.abs(opp.z - b.z) > 5.0) continue;
       if (!isTeamHuman(opp.team) && opp.blockedByCollision) continue;
 
@@ -4485,7 +6774,7 @@ function resolveBallPlayerDiamonds() {
   const hz = RITMAN.TICK_HZ;
 
   for (const p of state.players) {
-    if (p.ballTouchCooldown > 0) continue;
+    if (p.sentOff || p.fallenTimer > 0 || p.ballTouchCooldown > 0) continue;
 
     const isGK = p.role === "GK";
     const isGkDiving = isGK && (p.gkState === "dive_up" || p.gkState === "dive_down");
@@ -4901,13 +7190,23 @@ function updatePhysics(dt) {
     if (p.tackleCooldown > 0) p.tackleCooldown -= dt;
     if (p.ballTouchCooldown > 0) p.ballTouchCooldown -= dt;
     if (p.staggerTimer > 0) p.staggerTimer = state.collisionMode === "physical" ? Math.max(0, p.staggerTimer - dt) : 0;
+    if (p.sentOff) {
+      p.vx = 0; p.vy = 0;
+      continue;
+    }
     if (p.backheelFlash > 0) p.backheelFlash -= dt;
     if (p.chaserHoldTimer > 0) p.chaserHoldTimer -= dt;
+    if (p.fallenTimer > 0) {
+      p.fallenTimer = Math.max(0, p.fallenTimer - dt);
+      p.vx = 0; p.vy = 0;
+      continue;
+    }
 
     if (p.role === "GK") {
       updateGoalkeeper(p, dt);
     } else if (kickoffLock) {
-      if (p.team === state.kickoffTeam && (p.id % 7) === 6) {
+      const isKickoffTaker = state.kickoffTaker ? (p === state.kickoffTaker) : (p.team === state.kickoffTeam && (p.id % 7) === 6);
+      if (isKickoffTaker) {
         if (isTeamHuman(p.team)) state.controlled[p.team] = p;
         const atkDir = getAttackDir(p.team);
         const spotX = CONFIG.PITCH_W / 2 - atkDir * 8; // 0x33B2..0x33D4: justo detrás del balón central
@@ -4992,9 +7291,10 @@ function updatePhysics(dt) {
       updatePlayerAI(p, dt);
     }
     SPECIAL_MOVES.onPlayerTick(p, dt);
+    if (state.phase !== "play") return;
 
     // Salto vertical EXACTO de MATCH2.PRG (0x1D7E..0x1DB7: subida lineal +2/tick hasta 0x0A=10 px y bajada lineal -2/tick)
-    if (p.gkState !== "jump" && (p.jumpPhase || p.z > 0)) {
+    if (p.gkState !== "jump" && !(p.chilenaTimer > 0) && (p.jumpPhase || p.z > 0)) {
       const jumpLinSpeed = 2.0 * (5 / 8) * RITMAN.TICK_HZ;
       if (p.jumpPhase === 1) {
         p.vz = jumpLinSpeed;
@@ -5034,10 +7334,17 @@ function updatePhysics(dt) {
   // Al girar en diagonal para proteger el balón, el robo se comprueba en la NUEVA posición (no en la vieja del frame anterior!)
   if (b.owner) {
     const oPre = b.owner;
-    const fPre = RITMAN.DIR8_RAW[oPre.dir & 7] || dirToVec(oPre.dir);
-    b.x = oPre.x + fPre.x * 8;
-    b.y = oPre.y + fPre.y * 4;
-    b.z = oPre.z;
+    if (oPre.dribbleTimer > 0) {
+      const offPre = SPECIAL_MOVES.getBallOffset(oPre);
+      b.x = oPre.x + offPre.dx;
+      b.y = oPre.y + offPre.dy;
+      b.z = oPre.z + offPre.dz;
+    } else {
+      const fPre = RITMAN.DIR8_RAW[oPre.dir & 7] || dirToVec(oPre.dir);
+      b.x = oPre.x + fPre.x * 8;
+      b.y = oPre.y + fPre.y * 4;
+      b.z = oPre.z;
+    }
   }
 
   // Choques entre jugadores y robo (modo CPC rígido o físico HTML5)
@@ -5046,10 +7353,17 @@ function updatePhysics(dt) {
   if (b.owner) {
     // Re-sincronizar balón conducido a los pies del propietario resultante (0x217B..0x2189: ±8 en X, ±4 en Y)
     const o = b.owner;
-    const fRaw = RITMAN.DIR8_RAW[o.dir & 7] || dirToVec(o.dir);
-    b.x = o.x + fRaw.x * 8;
-    b.y = o.y + fRaw.y * 4;
-    b.z = o.z;
+    if (o.dribbleTimer > 0) {
+      const off = SPECIAL_MOVES.getBallOffset(o);
+      b.x = o.x + off.dx;
+      b.y = o.y + off.dy;
+      b.z = o.z + off.dz;
+    } else {
+      const fRaw = RITMAN.DIR8_RAW[o.dir & 7] || dirToVec(o.dir);
+      b.x = o.x + fRaw.x * 8;
+      b.y = o.y + fRaw.y * 4;
+      b.z = o.z;
+    }
     b.prevX = b.x; b.prevY = b.y; b.prevZ = b.z;
     b.bouncedThisTick = false;
     b.tickAccum = 0;
@@ -5345,6 +7659,56 @@ function triggerSetPiece(label, team, x, y, type) {
   AUDIO.whistle(false);
 }
 
+function triggerFoul(fouler, victim) {
+  const b = state.ball;
+  fouler.fouls = (fouler.fouls || 0) + 1;
+  fouler.vx = 0; fouler.vy = 0;
+  fouler.slideTimer = 0;
+  fouler.dribbleTimer = 0; fouler.dribbleInvuln = 0;
+
+  victim.fallenTimer = 1.65;
+  victim.vx = 0; victim.vy = 0;
+  victim.dribbleTimer = 0; victim.dribbleInvuln = 0;
+
+  b.owner = null;
+  b.vx *= 0.2;
+  b.vy *= 0.2;
+  b.vz = 0;
+
+  if (fouler.fouls === 1) {
+    state.cardFlash = null;
+    state.banner = "FALTA";
+    state.bannerSub = TEAMS[state.teamIdx[victim.team]].name;
+  } else if (fouler.fouls === 2) {
+    fouler.yellowCard = true;
+    state.cardFlash = "yellow";
+    state.banner = "TARJETA AMARILLA";
+    state.bannerSub = TEAMS[state.teamIdx[fouler.team]].name;
+  } else {
+    fouler.sentOff = true;
+    fouler.x = -200;
+    fouler.y = -200;
+    state.cardFlash = "red";
+    state.banner = "TARJETA ROJA";
+    state.bannerSub = `EXPULSADO · ${TEAMS[state.teamIdx[fouler.team]].name}`;
+    if (state.controlled[fouler.team] === fouler) {
+      const alt = state.players.find(pl => pl.team === fouler.team && !pl.sentOff && pl.role !== "GK");
+      if (alt) state.controlled[fouler.team] = alt;
+    }
+  }
+
+  const fy = Math.max(12, Math.min(CONFIG.PITCH_H - 12, victim.y));
+  const fx = Math.max(CONFIG.goalLeftX(fy) + 22, Math.min(CONFIG.goalRightX(fy) - 22, victim.x));
+  state.restartTeam = victim.team;
+  state.restartType = "freekick";
+  state.restartPos = { x: fx, y: fy };
+  state.freeKickLow = false;
+  state.phase = "out";
+  state.phaseTimer = fouler.fouls >= 2 ? 2.1 : 1.5;
+  AUDIO.whistle(fouler.fouls >= 2);
+  AUDIO.crowdOoh();
+}
+
 function applySetPiece() {
   const b = state.ball;
   b.x = state.restartPos.x;
@@ -5356,21 +7720,26 @@ function applySetPiece() {
   b.crossedOverBar = false;
   state.zoneAttackTeam = state.restartTeam;
   state.throwInElapsed = 0;
+  state.cardFlash = null;
+  state.freeKickLow = false;
   // Sincroniza estado de botón para que mantener DISPARO al salir el balón nunca dispare el saque por error en el frame 1
   getHumanInput(0);
   getHumanInput(1);
   state.setPieceInputGuard = 0.16;
 
-  // 0x06F8 de MATCH2.PRG (AND 0x7F -> JR Z): incluso en SAQUE DE PUERTA saca el defensa más cercano, NUNCA el portero!
+  // 0x06F8 de MATCH2.PRG (AND 0x7F -> JR Z): incluso en SAQUE DE PUERTA saca el defensa más cercano, NUNCA el portero (ni expulsados)!
   const taker = state.players
-    .filter(p => p.team === state.restartTeam && p.role !== "GK")
+    .filter(p => p.team === state.restartTeam && p.role !== "GK" && !p.sentOff)
     .sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))[0];
   for (const p of state.players) {
+    if (p.sentOff) continue;
     p.throwIn = false;
     p.throwTargetX = undefined;
     p.throwTargetY = undefined;
     p.vx = 0; p.vy = 0; p.impX = 0; p.impY = 0;
     p.z = 0; p.vz = 0; p.animTime = 0; p.kickTimer = 0; p.lungeTimer = 0;
+    p.fallenTimer = 0; p.dribbleTimer = 0; p.dribbleType = null; p.dribbleInvuln = 0;
+    p.slideTimer = 0; p.chilenaTimer = 0;
     p.gkState = "idle"; p.gkPhaseIdx = 0; p.gkStateTimer = 0; p.diveTimer = 0;
     if (p.role !== "GK") p.dir = vecToDir21(b.x - p.x, b.y - p.y, 2);
     if (p.team === state.restartTeam) continue;
@@ -5387,7 +7756,7 @@ function applySetPiece() {
   // En saque de banda (0x3B5D..0x3B70: INC C; DEC B), cada equipo indexa su propio tercio (defensa=0, medio=1, ataque=2)!
   const assignSetPieceFormation = (zone, attackingTeam, throwMeta = null) => {
     for (const p of state.players) {
-      if (p === taker || p.role === "GK") continue;
+      if (p === taker || p.role === "GK" || p.sentOff) continue;
       const slot = (p.id % 7) - 1;
       const atkDir = getAttackDir(p.team);
       const isAtk = (p.team === attackingTeam);
@@ -5401,6 +7770,21 @@ function applySetPiece() {
       p.throwTargetY = pos.y;
     }
   };
+
+  // SAQUE DE FALTA DIRECTO: permite apuntar con stick/teclas, elegir potencia con Kickometer y alternar RASO/ALTO con botón Robar!
+  if (state.restartType === "freekick" && taker) {
+    const atkDir = getAttackDir(taker.team);
+    taker.x = Math.max(CONFIG.goalLeftX(b.y) + 12, Math.min(CONFIG.goalRightX(b.y) - 12, b.x - atkDir * 8));
+    taker.y = b.y;
+    taker.vx = 0; taker.vy = 0; taker.impX = 0; taker.impY = 0;
+    taker.dir = atkDir === 1 ? 0 : 4;
+    state.throwInTaker = taker;
+    state.throwInTimer = 0.95;
+    state.freeKickLow = false;
+    if (isTeamHuman(taker.team)) state.controlled[taker.team] = taker;
+    state.phase = "throwin";
+    return;
+  }
 
   // SAQUE DE BANDA AUTÉNTICO (MATCH2.PRG 0x33E9..0x360C + zonas exactas 0x14..0x19 de 0x3B5D..0x3B70)
   if (state.restartType === "throw" && taker) {
@@ -5512,11 +7896,61 @@ function updateThrowIn(dt) {
 
   state.throwInElapsed = (state.throwInElapsed || 0) + dt;
 
+  // SAQUE DE FALTA: Kickometer en vivo + apuntado direccional + botón ROBAR alterna RASO vs ELEVADO!
+  if (type === "freekick") {
+    updateGlobalKickometer(dt * state.speedScale);
+    b.z = 0;
+    b.prevX = b.x; b.prevY = b.y; b.prevZ = 0; b.bouncedThisTick = false; b.tickAccum = 0;
+    if (state.setPieceInputGuard > 0) state.setPieceInputGuard = Math.max(0, state.setPieceInputGuard - dt);
+
+    if (isTeamHuman(taker.team)) {
+      const inp = getHumanInput(taker.team);
+      const isAiming = Math.hypot(inp.dx, inp.dy) >= 0.2;
+      if (isAiming) {
+        taker.dir = vecToDir(inp.dx, inp.dy, taker.dir);
+      }
+      if (inp.slideEdge && (state.setPieceInputGuard || 0) <= 0) {
+        state.freeKickLow = !state.freeKickLow;
+        AUDIO.bounce();
+      }
+      if (inp.kickEdge && (state.setPieceInputGuard || 0) <= 0) {
+        const aim = isAiming ? { x: inp.dx, y: inp.dy } : dirToVec(taker.dir);
+        const kv = Math.max(1, state.kickVal);
+        const isElevated = !state.freeKickLow;
+        executeKick(taker, kv, aim.x, aim.y, null, isElevated);
+        taker.throwRecovery = 0.20;
+        state.indirectThrowIn = false;
+        state.freeKickLow = false;
+        state.throwInTaker = null;
+        state.phase = "play";
+      }
+    } else {
+      state.throwInTimer -= dt;
+      if (state.throwInTimer <= 0) {
+        const atkDir = getAttackDir(taker.team);
+        const goalX = atkDir === 1 ? CONFIG.goalRightX(CONFIG.CENTER_Y) : CONFIG.goalLeftX(CONFIG.CENTER_Y);
+        const targetY = CONFIG.CENTER_Y + (Math.random() - 0.5) * 34;
+        const aimX = goalX - b.x;
+        const aimY = (targetY - b.y) * 2;
+        taker.dir = vecToDir(aimX, aimY, atkDir === 1 ? 0 : 4);
+        const distGoal = Math.abs(goalX - b.x);
+        const kv = distGoal < 240 ? (3 + Math.floor(Math.random() * 2)) : 4;
+        executeKick(taker, kv, aimX, aimY, null, Math.random() < 0.72);
+        taker.throwRecovery = 0.20;
+        state.indirectThrowIn = false;
+        state.freeKickLow = false;
+        state.throwInTaker = null;
+        state.phase = "play";
+      }
+    }
+    return;
+  }
+
   // Mover dinámicamente a los demás jugadores hacia su formación de balón parado con 0x335E + yScale=0.50 exacto!
   let maxDist21 = 0;
   const mdt = dt * state.speedScale;
   for (const p of state.players) {
-    if (p === taker || p.role === "GK" || p.throwTargetX === undefined) continue;
+    if (p === taker || p.role === "GK" || p.sentOff || p.throwTargetX === undefined) continue;
     const d21 = cheb21(p.x, p.y, p.throwTargetX, p.throwTargetY);
     if (d21 > maxDist21) maxDist21 = d21;
     const moved = steerAI21(p, p.throwTargetX, p.throwTargetY, 5, 3, CONFIG.PLAYER_SPEED * 0.90, mdt, 4.8, false);
@@ -5568,7 +8002,7 @@ function updateThrowIn(dt) {
           if (!land.inBounds) continue;
           let bestMateD = 999;
           for (const m of state.players) {
-            if (m.team !== taker.team || m === taker || m.role === "GK") continue;
+            if (m.team !== taker.team || m === taker || m.role === "GK" || m.sentOff) continue;
             const md = cheb21(m.x, m.y, land.x, land.y);
             if (md < bestMateD) bestMateD = md;
           }
@@ -5641,7 +8075,7 @@ function updateThrowIn(dt) {
     if (type === "goalkick") {
       // Evita que un compañero cruzando por delante del área atrape el saque en el primer frame a ras de suelo
       for (const p of state.players) {
-        if (p !== taker && p.team === taker.team && Math.hypot(p.x - b.x, p.y - b.y) < 28) {
+        if (p !== taker && p.team === taker.team && !p.sentOff && Math.hypot(p.x - b.x, p.y - b.y) < 28) {
           p.ballTouchCooldown = Math.max(p.ballTouchCooldown || 0, 0.25);
         }
       }
@@ -6223,6 +8657,7 @@ function drawGoalFront(gx, side, pal) {
 }
 
 function drawPlayer(p, pal) {
+  if (p.sentOff) return;
   const team = TEAMS[state.teamIdx[p.team]];
   // Equipaciones auténticas del Match Day II original en todos los partidos (amistosos y Copa):
   // Equipo 0: camiseta blanca, pantalón negro, medias blancas | Equipo 1: camiseta negra, pantalón blanco, medias negras
@@ -6248,8 +8683,16 @@ function drawPlayer(p, pal) {
   // Sombra en el suelo
   ctx.fillStyle = pal.shadow;
   ctx.beginPath();
-  ctx.ellipse(camXi + Math.round(sx - state.camX), camYi + Math.round(p.y + 1 - state.camY), (p.diveTimer > 0 ? 11 : 6) * shScale, 3 * shScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(camXi + Math.round(sx - state.camX), camYi + Math.round(p.y + 1 - state.camY), (p.diveTimer > 0 ? 11 : ((p.slideTimer > 0 || p.fallenTimer > 0) ? 10 : 6)) * shScale, 3 * shScale, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  // Estela de césped al deslizarse en segada
+  if (p.slideTimer > 0) {
+    const f = dirToVec(p.dir);
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    ctx.fillRect(camXi + Math.round(sx - f.x * 7 - state.camX), camYi + Math.round(p.y - f.y * 3 - state.camY), 4, 2);
+    ctx.fillRect(camXi + Math.round(sx - f.x * 11 - state.camX), camYi + Math.round(p.y - f.y * 5 - state.camY), 3, 1);
+  }
 
   const isP1 = isTeamHuman(0) && state.controlled[0] === p;
   const isP2 = isTeamHuman(1) && state.controlled[1] === p;
@@ -6285,6 +8728,22 @@ function drawPlayer(p, pal) {
       // Sprites originales rectos con manos arriba sujetando el balón (22 arriba / 23 abajo)
       spriteIdx = (p.y < CONFIG.PITCH_H / 2) ? 22 : 23;
       flip = false;
+    } else if (p.fallenTimer > 0) {
+      // Jugador derribado boca arriba en el césped tras falta
+      spriteIdx = 59;
+      flip = anim.flip;
+    } else if (p.chilenaTimer > 0) {
+      // La Chilena (sprites 57..59: tijera -> impacto invertido -> caída)
+      const chFrames = [57, 58, 59];
+      spriteIdx = chFrames[Math.max(0, Math.min(2, Math.floor(p.animTime)))];
+      flip = (getAttackDir(p.team) === -1);
+    } else if (p.slideTimer > 0) {
+      // Segada / entrada a ras de césped (sprites 54..56)
+      spriteIdx = anim.slide || 54;
+    } else if (p.dribbleTimer > 0) {
+      const drb = SPECIAL_MOVES.getDribbleSprite(p, anim);
+      spriteIdx = drb.spriteIdx;
+      flip = drb.flip;
     } else if (p.celebrate) {
       // Celebración clásica de Match Day II: suben (24) y bajan (0) los brazos!
       spriteIdx = Math.floor(p.animTime) % 2 === 0 ? 24 : 0;
@@ -6307,15 +8766,18 @@ function drawPlayer(p, pal) {
 // Con la banda superior real de MATCH2.PRG (y=43, muro rojo y=18..25), el Kickometer queda de forma natural
 // en y=18..19 sobre el muro rojo (sin tocar la grada y=8..15 ni necesitar ningún recorte artificial).
 function drawPlayerKickometers(pal) {
-  if (state.phase !== "play") return;
+  const isFreeKick = state.phase === "throwin" && state.restartType === "freekick";
+  if (state.phase !== "play" && !isFreeKick) return;
   const playY = CONFIG.HUD_H;
   const hBar = 2;
 
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i];
+    if (p.sentOff) continue;
     const isP1 = isTeamHuman(0) && state.controlled[0] === p;
     const isP2 = isTeamHuman(1) && state.controlled[1] === p;
     if (!isP1 && !isP2) continue;
+    if (isFreeKick && p !== state.throwInTaker) continue;
 
     const sx = p.x;
     const lift = Math.round(p.z || 0);
@@ -6324,7 +8786,7 @@ function drawPlayerKickometers(pal) {
     if (by < 5) continue;
     // 1:1 con 0x44E2 global (o valor congelado en p.latchedKickVal mientras mantiene fuego!)
     const kv = (p.fireLatch && p.latchedKickVal !== null && p.latchedKickVal !== undefined) ? p.latchedKickVal : state.kickVal;
-    const lvl = RITMAN.kickValToLevel(kv);
+    const lvl = RITMAN.kickValToLevel(isFreeKick ? Math.max(1, kv) : kv);
     const colPos = isP1 ? (pal.outline || "#000000") : "#00ffff";
 
     if (lvl === 0 && state.kickometerMode === 0) {
@@ -6346,6 +8808,13 @@ function drawPlayerKickometers(pal) {
         ctx.fillRect(ox + 4, by, 1, hBar);
         ctx.fillRect(ox + 6, by, 2, hBar);
       }
+    }
+
+    // En saque de falta, indicador discreto de tiro RASO vs ALTO sobre el sacador
+    if (isFreeKick) {
+      const tag = state.freeKickLow ? "RASO" : "ALTO";
+      const tagCol = state.freeKickLow ? "#38bdf8" : "#fde047";
+      drawPixelText(tag, Math.round(sx - state.camX), Math.max(6, by - 9), tagCol, "center", 0.75, "#000000");
     }
   }
 }
@@ -6550,6 +9019,7 @@ function drawMinimap(pal) {
     return Math.max(0, Math.min(1, (x - gl) / Math.max(1, gr - gl)));
   };
   for (const p of state.players) {
+    if (p.sentOff) continue;
     const px = rx + 1 + normRadarX(p.x, p.y) * (rw - 2);
     const py = ry + 1 + Math.max(0, Math.min(1, p.y / CONFIG.PITCH_H)) * (rh - 2);
     ctx.fillStyle = TEAMS[state.teamIdx[p.team]].shirt;
@@ -6614,7 +9084,7 @@ function drawBanner(pal) {
     return;
   }
 
-  // Cartel breve de saque / gol / balón parado con paleta fiel al modo visual elegido
+  // Cartel breve de saque / gol / balón parado / tarjetas con paleta fiel al modo visual elegido
   ctx.fillStyle = "#000000";
   ctx.fillRect(28, cy - 20, W - 56, 40);
   ctx.strokeStyle = fgWhite;
@@ -6624,7 +9094,19 @@ function drawBanner(pal) {
   ctx.lineWidth = 1;
   ctx.strokeRect(32.5, cy - 15.5, W - 65, 31);
 
-  drawPixelText(state.banner, W / 2, cy - 11, isCpc ? fgWhite : "#ffff00", "center", 1.25, isCpc ? null : "#a40000");
+  if (state.cardFlash === "yellow" || state.cardFlash === "red") {
+    const cardCol = state.cardFlash === "yellow" ? "#facc15" : "#ef4444";
+    for (const cxCard of [40, W - 52]) {
+      ctx.fillStyle = cardCol;
+      ctx.fillRect(cxCard, Math.round(cy - 8), 11, 16);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cxCard + 0.5, Math.round(cy - 8) + 0.5, 10, 15);
+    }
+  }
+
+  const titleCol = state.cardFlash === "yellow" ? "#facc15" : (state.cardFlash === "red" ? "#ef4444" : (isCpc ? fgWhite : "#ffff00"));
+  drawPixelText(state.banner, W / 2, cy - 11, titleCol, "center", 1.25, isCpc ? null : "#a40000");
   drawPixelText(state.bannerSub, W / 2, cy + 4, isCpc ? fgPink : "#ffffff", "center", 0.85, null);
 }
 
@@ -6669,11 +9151,13 @@ selTeam2.value = "1";
 // Construcción de la tabla de redefinición de teclas (layout clásico 5 teclas por jugador)
 const P1_KEY_ITEMS = [
   ["p1Up", "Arriba"], ["p1Down", "Abajo"], ["p1Left", "Izquierda"], ["p1Right", "Derecha"],
-  ["p1Kick", "Disparo / Salto"],
+  ["p1Kick", "Disparo / Salto / Chilena"],
+  ["p1Slide", "Segada / Regates / Falta Raso"],
 ];
 const P2_KEY_ITEMS = [
   ["p2Up", "Arriba"], ["p2Down", "Abajo"], ["p2Left", "Izquierda"], ["p2Right", "Derecha"],
-  ["p2Kick", "Disparo / Salto"],
+  ["p2Kick", "Disparo / Salto / Chilena"],
+  ["p2Slide", "Segada / Regates / Falta Raso"],
 ];
 function buildKeyRows(container, items) {
   items.forEach(([action, label]) => {
@@ -6705,10 +9189,10 @@ function updateControlsHelp() {
   const p1Move = `${formatKeyCode(k.p1Up)}/${formatKeyCode(k.p1Left)}/${formatKeyCode(k.p1Down)}/${formatKeyCode(k.p1Right)}`;
   const p2Move = `${formatKeyCode(k.p2Up)}/${formatKeyCode(k.p2Left)}/${formatKeyCode(k.p2Down)}/${formatKeyCode(k.p2Right)}`;
   controlsHelp.innerHTML =
-    `<b>PC (1P):</b> Flechas o <b>${p1Move}</b> mover · <b>${formatKeyCode(k.p1Kick)}</b> Disparo / Salto (quieto = <b>raso</b>, en movimiento = <b>bombeado</b>, en rojo = <b>taconazo</b>, sin balón = <b>salto</b>) · <b>${formatKeyCode(k.pause)}</b> Pausa.<br>` +
-    `<b>PC (2P):</b> J1 <b>${p1Move} + ${formatKeyCode(k.p1Kick)}</b> · J2 <b>${p2Move} + ${formatKeyCode(k.p2Kick)}</b>.<br>` +
-    `<b>Online (2P):</b> Ambos jugadores usan sus controles de <b>J1</b> (flechas / ${p1Move} + ${formatKeyCode(k.p1Kick)} o táctil). Las opciones del Servidor mandan en la sala.<br>` +
-    `<b>Móvil:</b> Joystick izquierdo + botón único <b>DISPARO / SALTO</b> (cambio de jugador automático al más cercano al balón).`;
+    `<b>PC (1P):</b> Flechas o <b>${p1Move}</b> mover · <b>${formatKeyCode(k.p1Kick)}</b> Disparo / Salto / <b>Chilena</b> (balón alto de espaldas) · <b>${formatKeyCode(k.p1Slide)}</b> <b>Segada</b> (sin balón; entrada sin balón = falta, 2ª amarilla, 3ª roja) o <b>Regates</b> (manteniendo con balón: 1×/2× adelante = Autopase/Bicicleta, 1×/2× lado = Ruleta/Croqueta, 1×/2× atrás = Sombrero/Recorte, giro 360° = Elástica) · <b>${formatKeyCode(k.pause)}</b> Pausa.<br>` +
+    `<b>Faltas:</b> Apunta con dirección + potencia del Kickometer + pulsa <b>${formatKeyCode(k.p1Slide)}</b> antes de sacar para alternar <b>RASO / ALTO</b>.<br>` +
+    `<b>PC (2P):</b> J1 <b>${p1Move} + ${formatKeyCode(k.p1Kick)}/${formatKeyCode(k.p1Slide)}</b> · J2 <b>${p2Move} + ${formatKeyCode(k.p2Kick)}/${formatKeyCode(k.p2Slide)}</b>.<br>` +
+    `<b>Online (2P):</b> Ambos usan sus controles de <b>J1</b> o táctil (botones <b>DISPARO</b> y <b>SEGADA / REGATE</b>).`;
 }
 
 document.querySelectorAll(".key-btn[data-action]").forEach(btn => {
@@ -7513,7 +9997,7 @@ joyBase.addEventListener("pointermove", e => {
 joyBase.addEventListener("pointerup", e => { if (e.pointerId === joyPointerId) resetJoy(); });
 joyBase.addEventListener("pointercancel", resetJoy);
 
-// Botón táctil único (estilo joystick 1 botón de Match Day II)
+// Botones táctiles: DISPARO/SALTO/CHILENA y SEGADA/REGATE
 const tbtnKick = document.getElementById("tbtn-kick");
 tbtnKick.addEventListener("pointerdown", e => {
   e.preventDefault(); AUDIO.init();
@@ -7523,6 +10007,18 @@ const endKick = () => { touchInput.kick = false; tbtnKick.classList.remove("pres
 tbtnKick.addEventListener("pointerup", endKick);
 tbtnKick.addEventListener("pointercancel", endKick);
 tbtnKick.addEventListener("pointerleave", endKick);
+
+const tbtnSlide = document.getElementById("tbtn-slide");
+if (tbtnSlide) {
+  tbtnSlide.addEventListener("pointerdown", e => {
+    e.preventDefault(); AUDIO.init();
+    touchInput.slide = true; tbtnSlide.classList.add("pressed");
+  });
+  const endSlide = () => { touchInput.slide = false; tbtnSlide.classList.remove("pressed"); };
+  tbtnSlide.addEventListener("pointerup", endSlide);
+  tbtnSlide.addEventListener("pointercancel", endSlide);
+  tbtnSlide.addEventListener("pointerleave", endSlide);
+}
 
 // Escalado limpio manteniendo SIEMPRE proporción exacta 16:10 (320x200, nunca achatado!)
 const stageWrap = document.getElementById("stage-wrap");
